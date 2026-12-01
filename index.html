@@ -2986,43 +2986,61 @@
   #shot-toast.on{ opacity:1; transform:translate(-50%,0); }
 </style>
 
-<div class="topbar">
-  <div class="brand">
-    <div class="brand-mark">
-      <svg viewBox="0 0 20 20" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h9l3 3v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13 3v3h3"/><path d="M6.5 10.5l2 2 4-4.5"/></svg>
-    </div>
-    <div class="brand-text">
-      <div class="l2">협력업체 AUDIT 이력</div>
-      <div class="sub">협력업체 감사 이력 · 제조업체 클레임 | 기준 2023.01 – 2026.07</div>
-    </div>
+<div class="v2wrap">
+
+<aside class="v2side">
+  <div class="v2brand">
+    <span class="v2logo"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h9l3 3v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13 3v3h3"/><path d="M6.5 10.5l2 2 4-4.5"/></svg></span>
+    <b>AUDIT 관리</b>
   </div>
-  <div class="topbar-meta"><span class="build-stamp" title="이 화면이 만들어진 시각입니다. 바뀐 것이 안 보이면 Ctrl+Shift+R 로 새로 고칩니다.">판 2026-12-01 11:39</span></div>
-</div>
+  <nav class="v2nav" id="v2nav">
+    <button class="v2nb" type="button" data-view="home"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9.5 10 4l7 5.5V16a1 1 0 0 1-1 1h-3v-4H7v4H4a1 1 0 0 1-1-1z"/></svg><span>홈</span></button>
+    <button class="v2nb" type="button" data-view="list"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5h10M7 10h10M7 15h10"/><circle cx="3.6" cy="5" r="1"/><circle cx="3.6" cy="10" r="1"/><circle cx="3.6" cy="15" r="1"/></svg><span>AUDIT 이력 목록</span></button>
+    <button class="v2nb" type="button" data-view="score"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16V9M8 16V4M13 16v-5M18 16V7"/></svg><span>업체·영역별 평가 분석</span></button>
+    <button class="v2nb" type="button" data-view="set"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.6v2M10 15.4v2M17.4 10h-2M4.6 10h-2M15.2 4.8l-1.4 1.4M6.2 13.8l-1.4 1.4M15.2 15.2l-1.4-1.4M6.2 6.2 4.8 4.8"/></svg><span>설정</span></button>
+  </nav>
+  <div class="v2sfoot">
+    <div class="v2sf-l"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6"/><path d="M5 3v3h3"/></svg>최종 업데이트</div>
+    <div class="v2sf-v" id="v2-updated">2026-12-01 11:39</div>
+    <div class="v2sf-s" id="v2-count"></div>
+  </div>
+</aside>
 
-
-<!-- ============================== PAGE 1 : AUDIT ============================== -->
 <main class="page" id="page-audit" hidden>
-  <div class="page-head audit-head">
-    <div class="ah-mark" aria-hidden="true">
-      <svg viewBox="0 0 34 34" fill="none"><rect width="34" height="34" rx="9" fill="currentColor" opacity=".13"/><path d="M17 7.5c-3.6 0-6.2 2.4-6.2 5.8 0 4.6 6.2 13.2 6.2 13.2s6.2-8.6 6.2-13.2c0-3.4-2.6-5.8-6.2-5.8z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M13.9 13.3l2.2 2.3 4.1-4.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </div>
-    <div class="ah-txt">
-      <div class="eyebrow">PAGE 01 · SUPPLIER AUDIT</div>
-      <h1>올리브인터내셔널 협력업체 AUDIT<button class="ar-open" id="ar-open">＋ 제조업체 AUDIT 등록</button></h1>
-    </div>
-  </div>
 
-  <!-- ===== 대분류 필터 — 이 페이지 전체에 적용 ===== -->
-  <div class="gfilter" id="gfilter">
-    <div class="gf-row">
-      <div class="seg gf-seg" id="gf-period">
-        <button class="seg-b on" data-period="all">전체</button>
-        <button class="seg-b" data-period="2023">2023</button>
-        <button class="seg-b" data-period="2024">2024</button>
-        <button class="seg-b" data-period="2025">2025</button>
-        <button class="seg-b" data-period="2026">2026</button>
+  <header class="v2head">
+    <div class="v2h-t">
+      <h1>협력업체 AUDIT 이력</h1>
+      <p>협력업체 감사 이력 · 제조업체 클레임 | 기준 2023.01 – 2026.07</p>
+    </div>
+    <div class="v2h-c">
+      <div class="v2field">
+        <span class="v2f-l">조회 기간</span>
+        <div class="seg gf-seg" id="gf-period">
+          <button class="seg-b on" data-period="all">전체</button>
+          <button class="seg-b" data-period="2023">2023</button>
+          <button class="seg-b" data-period="2024">2024</button>
+          <button class="seg-b" data-period="2025">2025</button>
+          <button class="seg-b" data-period="2026">2026</button>
+        </div>
       </div>
-      <label class="gf-sel"><span>제조사</span><select id="gf-company"><option value="all">전체</option></select></label>
+      <label class="v2field"><span class="v2f-l">제조사</span><select id="gf-company"><option value="all">전체</option></select></label>
+      <button class="v2btn pri ar-open" id="ar-open" type="button">＋ 제조업체 AUDIT 등록</button>
+      <button class="v2btn" id="v2-refresh" type="button" title="필터를 다시 적용해 화면을 새로 그립니다"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6"/><path d="M15 3v3h-3"/></svg>새로고침</button>
+    </div>
+  </header>
+
+  <div class="gfilter" id="gfilter">
+    <div class="gf-top">
+      <button class="gf-more" id="gf-more" type="button" aria-expanded="false">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h14M6 10h8M8.5 15h3"/></svg>상세 조건<i>▾</i></button>
+      <span class="gf-chips" id="gf-chips"></span>
+      <span class="gf-sp"></span>
+      <span class="gf-count" id="gf-count"></span>
+      <button class="gf-reset" id="gf-reset" type="button">필터 초기화</button>
+      <button class="gloss-go" type="button" aria-expanded="false">말풀이</button>
+    </div>
+    <div class="gf-body" id="gf-body" hidden>
       <label class="gf-sel"><span>점수</span><select id="gf-score">
         <option value="all">전체</option>
         <option value="hi">95점 이상</option>
@@ -3030,9 +3048,6 @@
         <option value="lo">90점 미만</option>
         <option value="none">점수 미기입</option>
       </select></label>
-      <span class="gf-count" id="gf-count"></span>
-    </div>
-    <div class="gf-row gf-row-b">
       <label class="gf-sel"><span>평가자</span><select id="gf-writer"><option value="all">전체</option></select></label>
       <label class="gf-sel"><span>승인자</span><select id="gf-approver"><option value="all">전체</option></select></label>
       <label class="gf-search">
@@ -3040,12 +3055,7 @@
         <input type="search" id="gf-q" placeholder="전체 검색 — 업체 · 품목 · Lot · 지적사항 · 클레임 · 회신 내용" autocomplete="off">
       </label>
     </div>
-    <div class="gf-row2">
-      <button class="gf-reset" id="gf-reset">필터 초기화</button>
-      <span class="gf-chips" id="gf-chips"></span>
-      <button class="gloss-go" type="button" aria-expanded="false">말풀이</button>
-    </div>
-  <div class="gloss" hidden>
+<div class="gloss" hidden>
       <div><b>클레임</b> — 만들어 판 제품에 문제가 생겨 들어온 건. 이 화면의 숫자는 모두 이것을 셉니다.</div>
       <div><b>제조사 귀책</b> — 따져 보니 우리 잘못이 아니라 <b>만든 쪽 잘못</b>으로 가려진 건.</div>
       <div><b>대책서</b> — 제조사가 보내는 「원인은 이거였고, 다시 안 그러게 이렇게 하겠다」는 답변서.</div>
@@ -3055,6 +3065,33 @@
   </div>
   </div>
 
+  <section class="v2view" id="v2-home">
+    <div class="v2kpis" id="v2kpi">
+      <article class="v2kpi k1">
+        <span class="v2kpi-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h8l3 3v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13 3v3h3"/><path d="M7.5 11l1.8 1.8L13 9"/></svg></span>
+        <div class="v2kpi-l">누적 AUDIT 건수</div>
+        <div class="v2kpi-v" id="kpi-total">—</div>
+        <div class="v2kpi-s" id="kpi-total-s"></div>
+      </article>
+      <article class="v2kpi k2">
+        <span class="v2kpi-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17V7l5-3v13"/><path d="M8 17V8l6 2v7"/><path d="M14 17v-5l3 1v4"/><path d="M2 17h16"/></svg></span>
+        <div class="v2kpi-l">평가 대상 업체</div>
+        <div class="v2kpi-v" id="kpi-co">—</div>
+        <div class="v2kpi-s" id="kpi-co-s"></div>
+      </article>
+      <article class="v2kpi k3">
+        <span class="v2kpi-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8v4a4 4 0 0 1-8 0z"/><path d="M6 4H4v1.5A2.5 2.5 0 0 0 6 8"/><path d="M14 4h2v1.5A2.5 2.5 0 0 1 14 8"/><path d="M10 11v3M7 17h6l-.6-3H7.6z"/></svg></span>
+        <div class="v2kpi-l">최다 AUDIT 업체</div>
+        <div class="v2kpi-v" id="kpi-top">—</div>
+        <div class="v2kpi-s" id="kpi-top-s"></div>
+      </article>
+      <article class="v2kpi k4">
+        <span class="v2kpi-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l2.6 1.6"/></svg></span>
+        <div class="v2kpi-l">전체 평균 점수</div>
+        <div class="v2kpi-v" id="kpi-avg">—</div>
+        <div class="v2kpi-s" id="kpi-avg-s"></div>
+      </article>
+    </div>
 <div class="chart-grid">
     <div class="panel">
       <div class="panel-head">
@@ -3091,8 +3128,39 @@
       <div class="rank-list" id="audit-company-chart"></div>
     </div>
   </div>
+  </section>
 
-  <div class="chart-grid" id="score-grid" style="grid-template-columns:1.05fr 1fr">
+  <section class="v2view" id="v2-list" hidden>
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="panel-title">감사 이력 상세</div>
+        <div class="panel-sub">카드를 클릭하면 지적사항·개선사진이 펼쳐집니다</div>
+      </div>
+    </div>
+    <div class="filter-bar">
+      <input type="search" id="audit-search" placeholder="업체명·특이사항 검색…" />
+      <select id="audit-company-filter"><option value="">전체 제조업체</option></select>
+      <select id="audit-sort">
+        <option value="date-desc">최신순</option>
+        <option value="date-asc">오래된순</option>
+        <option value="gap-desc">점수격차 큰 순</option>
+        <option value="issue-desc">지적 많은 순</option>
+        <option value="company">업체명순</option>
+      </select>
+      <button class="filter-reset" id="audit-reset">필터 초기화</button>
+      <button class="filter-reset anote-btn" id="anote-out" title="적어 둔 불만협의체 메모 \u00b7 품목 메모 \u00b7 현장평가를 파일로 내려받습니다">기록 내보내기</button>
+      <button class="filter-reset anote-btn" id="anote-in" title="남이 보내 준 감사기록.json 을 얹습니다">기록 불러오기</button>
+      <input type="file" id="anote-file" accept=".json,application/json" hidden />
+      <span id="asv-bar"></span>
+      <span class="result-count" id="audit-count"></span>
+    </div>
+    <div class="audit-cards" id="audit-cards"></div>
+  </div>
+  </section>
+
+  <section class="v2view" id="v2-score" hidden>
+<div class="chart-grid" id="score-grid" style="grid-template-columns:1.05fr 1fr">
     <div class="panel">
       <div class="panel-head">
         <div><div class="panel-title">업체별 종합 점수</div>
@@ -3142,39 +3210,40 @@
       </div>
     </div>
   </div>
+  </section>
 
-  
-
-  <div class="panel">
-    <div class="panel-head">
-      <div>
-        <div class="panel-title">감사 이력 상세</div>
-        <div class="panel-sub">카드를 클릭하면 지적사항·개선사진이 펼쳐집니다</div>
+  <section class="v2view" id="v2-set" hidden>
+    <div class="v2set-grid">
+      <div class="panel">
+        <div class="panel-head"><div>
+          <div class="panel-title">기록 보관</div>
+          <div class="panel-sub">불만협의체 메모 · 품목 메모 · 현장평가를 파일로 주고받습니다</div>
+        </div></div>
+        <div class="v2tools" id="v2-tools"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><div>
+          <div class="panel-title">말풀이</div>
+          <div class="panel-sub">화면에 나오는 말의 뜻</div>
+        </div></div>
+        <div class="v2gloss-box" id="v2-gloss"></div>
+      </div>
+      <div class="panel v2set-wide">
+        <div class="panel-head"><div>
+          <div class="panel-title">자료 정보</div>
+          <div class="panel-sub">이 화면이 어디서 온 자료인지</div>
+        </div></div>
+        <div class="v2info" id="v2-info"></div>
       </div>
     </div>
-    <div class="filter-bar">
-      <input type="search" id="audit-search" placeholder="업체명·특이사항 검색…" />
-      <select id="audit-company-filter"><option value="">전체 제조업체</option></select>
-      <select id="audit-sort">
-        <option value="date-desc">최신순</option>
-        <option value="date-asc">오래된순</option>
-        <option value="gap-desc">점수격차 큰 순</option>
-        <option value="issue-desc">지적 많은 순</option>
-        <option value="company">업체명순</option>
-      </select>
-      <button class="filter-reset" id="audit-reset">필터 초기화</button>
-      <button class="filter-reset anote-btn" id="anote-out" title="적어 둔 불만협의체 메모 \u00b7 품목 메모 \u00b7 현장평가를 파일로 내려받습니다">기록 내보내기</button>
-      <button class="filter-reset anote-btn" id="anote-in" title="남이 보내 준 감사기록.json 을 얹습니다">기록 불러오기</button>
-      <input type="file" id="anote-file" accept=".json,application/json" hidden />
-      <span id="asv-bar"></span>
-      <span class="result-count" id="audit-count"></span>
-    </div>
-    <div class="audit-cards" id="audit-cards"></div>
-  </div>
+  </section>
 
-  <footer class="note">
+<footer class="note">
     ※ 실사일자는 방문실사 일정안내(별첨00) 기준입니다. 진행 상태는 확인서·개선지시서·평가서 보유 여부로 「완료 / 진행중」만 구분합니다. 원본: <span class="mono">07_제조사 AUDIT\이력\13. 협력업체 통합관리</span> · 2026-08-03 조사 기준
   </footer>
+</main>
+
+</div>
 </main>
 
 
@@ -9731,8 +9800,41 @@ function syncGFilterInputs(){
   set("gf-q", gF.q);
 }
 /* 필터가 바뀌면 이 페이지의 모든 패널을 다시 그린다 */
+
+/* ── 맨 위 KPI 넉 장 (2026-12-01 개편) — 걸러진 자료 기준으로 다시 센다 ── */
+function renderAuditKPIs(){
+  if(!document.getElementById("v2kpi")) return;
+  const rows = gData();
+  const put = (id, v, s)=>{
+    const a = document.getElementById(id); if(a) a.textContent = v;
+    const b = document.getElementById(id + "-s"); if(b) b.textContent = s || "";
+  };
+  const 모두 = auditData.length;
+  put("kpi-total", rows.length + "건",
+      rows.length === 모두 ? "2023 ~ 2026 누적" : "전체 " + 모두 + "건 중 걸러진 것");
+
+  const cnt = {};
+  rows.forEach(d=>{ cnt[d.company] = (cnt[d.company] || 0) + 1; });
+  const names = Object.keys(cnt).sort((a,b)=> cnt[b]-cnt[a] || a.localeCompare(b,"ko"));
+  const 모든업체 = new Set(auditData.map(d=>d.company)).size;
+  put("kpi-co", names.length + "개사",
+      names.length === 모든업체 ? "한 번이라도 받은 업체" : "전체 " + 모든업체 + "개사 중");
+
+  put("kpi-top", names.length ? names[0] : "—",
+      names.length ? cnt[names[0]] + "회 · 전체의 " + Math.round(cnt[names[0]] / rows.length * 100) + "%" : "걸린 건이 없습니다");
+
+  const sc = rows.map(d=> auditScoreOf(d)).filter(v=> v != null);
+  const avg = sc.length ? sc.reduce((a,b)=>a+b, 0) / sc.length : null;
+  put("kpi-avg", avg == null ? "—" : (Math.round(avg * 10) / 10) + "점",
+      sc.length ? "점수 기입 " + sc.length + "건 평균" : "점수가 기입된 건이 없습니다");
+
+  const bar = document.getElementById("v2-count");
+  if(bar) bar.textContent = rows.length === 모두 ? "전체 " + 모두 + "건" : rows.length + "건 / 전체 " + 모두 + "건";
+}
+
 function applyGFilter(){
   renderGFilterState();
+  try{ renderAuditKPIs(); }catch(e){ console.warn('kpi', e); }
   renderAuditYearChart();
   renderAuditCompanyChart();
   renderScoreChart();
@@ -9781,6 +9883,7 @@ function initGFilter(){
 function initAuditPage(){
   initGFilter();
   renderGFilterState();
+  try{ renderAuditKPIs(); }catch(e){ console.warn('kpi', e); }
   initPanelFilter("yf", ()=>yF, v=>{yF=v;}, renderAuditYearChart);
   initPanelFilter("cf", ()=>cF, v=>{cF=v;}, renderAuditCompanyChart);
   renderAuditYearChart(); renderAuditCompanyChart();
@@ -13049,3 +13152,292 @@ showPage("audit");
   .aform-n{ font-size:11px; font-style:normal; color:#9a988f; }
   .aev-borrow.v2{ background:#eaf2fb; border-color:#bcd4ee; color:#1b4f8e; }
 </style>
+
+<!-- ===== 클레임 대시보드 꼴로 다시 짠 겉모습 (2026-12-01) ===== -->
+<style>
+  /* 1) 색·그림자 토큰을 바꾼다 — 기존 규칙이 모두 var() 를 쓰므로 이것만으로 거의 다 바뀐다.
+        어두운 테마에서도 같은 밝은 색을 쓴다 (클레임 대시보드와 같은 밝은 화면). */
+  :root,
+  :root[data-theme="dark"]{
+    --bg:            #f5f6fb;
+    --surface:       #ffffff;
+    --surface-2:     #f5f6fb;
+    --surface-3:     #eceef7;
+    --ink:           #111827;
+    --ink-2:         #374151;
+    --muted:         #6b7280;
+    --border:        #e7e9f3;
+    --border-strong: #d4d8ea;
+    --accent:        #5b5bd6;
+    --accent-strong: #4f46e5;
+    --accent-tint:   #eef0ff;
+    --accent-ink:    #ffffff;
+    --shadow-sm: 0 1px 2px rgba(17,24,39,.04);
+    --shadow-md: 0 1px 2px rgba(17,24,39,.04), 0 10px 26px rgba(17,24,39,.06);
+  }
+  @media (prefers-color-scheme: dark){
+    :root:where(:not([data-theme="light"])){
+      color-scheme: light;
+      --bg:#f5f6fb; --surface:#fff; --surface-2:#f5f6fb; --surface-3:#eceef7;
+      --ink:#111827; --ink-2:#374151; --muted:#6b7280;
+      --border:#e7e9f3; --border-strong:#d4d8ea;
+      --accent:#5b5bd6; --accent-strong:#4f46e5; --accent-tint:#eef0ff; --accent-ink:#fff;
+      --t1:#4f46e5; --t2:#c2410c; --t3:#0f766e; --t4:#a16207;
+      --t5:#be185d; --t6:#4d7c0f; --t7:#6d28d9; --t8:#64748b;
+      --shadow-md: 0 1px 2px rgba(17,24,39,.04), 0 10px 26px rgba(17,24,39,.06);
+    }
+  }
+
+  /* 2) 큰 틀 — 왼쪽 메뉴 + 본문 */
+  .topbar{ display:none !important; }
+  body{ background:var(--bg); }
+  .v2wrap{ display:grid; grid-template-columns:198px minmax(0,1fr); min-height:100vh; align-items:start; }
+
+  .v2side{
+    position:sticky; top:0; align-self:start; height:100vh; box-sizing:border-box;
+    display:flex; flex-direction:column; gap:18px;
+    background:#fff; border-right:1px solid var(--border); padding:18px 12px 14px;
+  }
+  .v2brand{ display:flex; align-items:center; gap:9px; padding:2px 6px 0; }
+  .v2brand b{ font-size:13.5px; font-weight:800; letter-spacing:-.01em; color:var(--ink); }
+  .v2logo{
+    width:34px; height:34px; border-radius:11px; display:grid; place-items:center;
+    background:linear-gradient(135deg,#6366f1,#4f46e5); color:#fff; flex:none;
+    box-shadow:0 4px 10px rgba(79,70,229,.28);
+  }
+  .v2logo svg{ width:19px; height:19px; }
+  .v2nav{ display:flex; flex-direction:column; gap:2px; }
+  .v2nb{
+    display:flex; align-items:center; gap:9px; width:100%; text-align:left;
+    padding:9px 10px; border:0; border-radius:10px; background:none; cursor:pointer;
+    font-family:inherit; font-size:12.5px; font-weight:600; color:var(--muted);
+    line-height:1.35; word-break:keep-all; transition:background-color .14s, color .14s;
+  }
+  .v2nb svg{ width:17px; height:17px; flex:none; }
+  .v2nb:hover{ background:var(--surface-2); color:var(--ink-2); }
+  .v2nb.on{ background:var(--accent-tint); color:var(--accent-strong); font-weight:800; }
+  .v2sfoot{ margin-top:auto; border-top:1px solid var(--border); padding:12px 8px 0; }
+  .v2sf-l{ display:flex; align-items:center; gap:5px; font-size:10.5px; font-weight:700; color:var(--muted); }
+  .v2sf-l svg{ width:12px; height:12px; }
+  .v2sf-v{ margin-top:3px; font-size:11.5px; font-weight:700; color:var(--ink-2); font-variant-numeric:tabular-nums; }
+  .v2sf-s{ margin-top:2px; font-size:10.5px; color:var(--muted); }
+
+  .page{ max-width:none; margin:0; padding:20px 26px 48px; }
+
+  /* 3) 머리줄 */
+  .v2head{
+    display:flex; align-items:flex-start; justify-content:space-between; gap:18px;
+    flex-wrap:wrap; margin-bottom:16px;
+  }
+  .v2h-t h1{ margin:0; font-size:23px; font-weight:800; letter-spacing:-.025em; color:var(--ink); line-height:1.25; }
+  .v2h-t p{ margin:4px 0 0; font-size:12.5px; color:var(--muted); }
+  .v2h-c{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .v2field{
+    display:inline-flex; align-items:center; gap:7px; background:#fff;
+    border:1px solid var(--border); border-radius:11px; padding:5px 10px; box-shadow:var(--shadow-sm);
+  }
+  .v2f-l{ font-size:10.5px; font-weight:700; color:var(--muted); letter-spacing:.01em; }
+  .v2field select{
+    border:0; background:none; font-family:inherit; font-size:12.5px; font-weight:700;
+    color:var(--ink); cursor:pointer; outline:none; max-width:170px;
+  }
+  .v2field .seg{ background:var(--surface-2); border-color:transparent; border-radius:9px; }
+  .v2field .seg-b{ font-size:12px; padding:3px 9px; }
+  .v2btn{
+    display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-family:inherit;
+    font-size:12.5px; font-weight:700; color:var(--ink-2); background:#fff;
+    border:1px solid var(--border); border-radius:11px; padding:8px 13px;
+    box-shadow:var(--shadow-sm); transition:background-color .14s, border-color .14s, filter .14s;
+  }
+  .v2btn svg{ width:14px; height:14px; }
+  .v2btn:hover{ background:var(--surface-2); border-color:var(--border-strong); }
+  .v2btn.pri{ background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 4px 12px rgba(91,91,214,.25); }
+  .v2btn.pri:hover{ filter:brightness(1.07); background:var(--accent); }
+  .v2btn.spin svg{ animation:v2spin .7s linear; }
+  @keyframes v2spin{ to{ transform:rotate(360deg); } }
+  /* 머리줄로 옮겼으니 제목 속 옛 단추 모양은 쓰지 않는다 */
+  #ar-open.ar-open{ margin-left:0; vertical-align:baseline; border-radius:11px; padding:8px 13px; font-size:12.5px; }
+
+  /* 4) 화면 넷 */
+  .v2view[hidden]{ display:none; }
+  .v2view{ animation:v2in .18s ease-out; }
+  @keyframes v2in{ from{ opacity:0; transform:translateY(4px); } to{ opacity:1; transform:none; } }
+
+  /* 5) KPI 넉 장 */
+  .v2kpis{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; margin-bottom:16px; }
+  .v2kpi{
+    position:relative; border-radius:16px; padding:16px 18px 15px; border:1px solid transparent;
+    box-shadow:var(--shadow-md); min-height:104px;
+  }
+  .v2kpi-ic{ position:absolute; top:14px; right:14px; width:34px; height:34px; border-radius:11px;
+             display:grid; place-items:center; background:rgba(255,255,255,.72); }
+  .v2kpi-ic svg{ width:17px; height:17px; }
+  .v2kpi-l{ font-size:11.5px; font-weight:700; color:var(--muted); }
+  .v2kpi-v{ margin-top:7px; font-size:25px; font-weight:800; letter-spacing:-.03em; color:var(--ink);
+            line-height:1.15; overflow-wrap:anywhere; }
+  .v2kpi-s{ margin-top:4px; font-size:11px; color:var(--muted); }
+  .v2kpi.k1{ background:#fff1f2; } .v2kpi.k1 .v2kpi-ic{ color:#e11d48; }
+  .v2kpi.k2{ background:#eef2ff; } .v2kpi.k2 .v2kpi-ic{ color:#4f46e5; }
+  .v2kpi.k3{ background:#ecfeff; } .v2kpi.k3 .v2kpi-ic{ color:#0e7490; }
+  .v2kpi.k4{ background:#f5f3ff; } .v2kpi.k4 .v2kpi-ic{ color:#7c3aed; }
+
+  /* 6) 패널 — 흰 카드 · 둥근 모서리 · 은은한 그림자 */
+  .panel{ border-radius:18px; padding:18px 20px 20px; box-shadow:var(--shadow-md); border-color:var(--border); }
+  .panel-title{ font-size:16px; font-weight:800; letter-spacing:-.02em; }
+  .panel-sub{ font-size:11.5px; }
+  .chart-grid{ gap:14px; margin-bottom:14px; }
+  .v2view > .panel + .panel{ margin-top:14px; }
+
+  /* 7) 겹치던 필터 정리 — 패널 속 필터는 접어 두고 「필터」 단추로 편다 */
+  .panel .pfilter{ display:none; }
+  .panel.pf-on .pfilter{ display:flex; animation:v2in .16s ease-out; }
+  .pf-toggle{
+    display:inline-flex; align-items:center; gap:5px; cursor:pointer; font-family:inherit;
+    font-size:11.5px; font-weight:700; color:var(--muted); background:var(--surface-2);
+    border:1px solid transparent; border-radius:9px; padding:5px 10px; margin-left:auto;
+  }
+  .pf-toggle svg{ width:13px; height:13px; }
+  .pf-toggle:hover{ background:var(--surface-3); color:var(--ink-2); }
+  .pf-toggle.on{ background:var(--accent-tint); color:var(--accent-strong); border-color:#dcdcfb; }
+
+  /* 8) 상단 공통 필터 줄 */
+  .gfilter{ border-radius:14px; padding:10px 12px; margin-bottom:14px; box-shadow:var(--shadow-sm); }
+  .gfilter[hidden]{ display:none; }
+  .gf-top{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .gf-sp{ flex:1 1 auto; }
+  .gf-more{
+    display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-family:inherit;
+    font-size:12px; font-weight:700; color:var(--ink-2); background:var(--surface-2);
+    border:1px solid transparent; border-radius:10px; padding:6px 11px;
+  }
+  .gf-more svg{ width:14px; height:14px; }
+  .gf-more i{ font-style:normal; font-size:10px; color:var(--muted); transition:transform .16s; }
+  .gf-more:hover{ background:var(--surface-3); }
+  .gf-more.on{ background:var(--accent-tint); color:var(--accent-strong); border-color:#dcdcfb; }
+  .gf-more.on i{ transform:rotate(180deg); }
+  .gf-body{ display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+            margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
+  .gf-body[hidden]{ display:none; }
+  .gf-count{ font-size:11.5px; color:var(--muted); white-space:nowrap; }
+  .gfilter .gloss{ margin-top:10px; }
+
+  .dumb-legend{ gap:14px; }
+  .dumb-legend > *{ white-space:nowrap; }
+
+  /* 9) 설정 화면 */
+  .v2set-grid{ display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+  .v2set-wide{ grid-column:1 / -1; }
+  .v2tools{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .v2gloss-box > div{ font-size:12.5px; line-height:1.75; color:var(--ink-2); }
+  .v2gloss-box > div + div{ margin-top:2px; }
+  .v2info .note{ margin:0; }
+
+  /* 10) 좁은 화면 */
+  @media (max-width:1100px){
+    .v2kpis{ grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .chart-grid{ grid-template-columns:1fr !important; }
+    .v2set-grid{ grid-template-columns:1fr; }
+  }
+  @media (max-width:860px){
+    .v2wrap{ grid-template-columns:1fr; }
+    .v2side{ position:static; height:auto; flex-direction:row; align-items:center; gap:10px;
+             border-right:0; border-bottom:1px solid var(--border); overflow-x:auto; padding:10px 12px; }
+    .v2nav{ flex-direction:row; }
+    .v2sfoot{ margin:0 0 0 auto; border-top:0; padding:0 4px; text-align:right; white-space:nowrap; }
+    .page{ padding:16px 14px 40px; }
+    .v2kpis{ grid-template-columns:1fr; }
+  }
+</style>
+
+<script>
+/* 화면 바꾸기 · 접이식 필터 · 설정 꾸리기 (2026-12-01 개편) */
+(function(){
+  function id(x){ return document.getElementById(x); }
+  var VIEWS = ["home","list","score","set"], LS = "oi-audit-view-v2";
+
+  function show(v){
+    if(VIEWS.indexOf(v) < 0) v = "home";
+    VIEWS.forEach(function(k){ var e = id("v2-" + k); if(e) e.hidden = (k !== v); });
+    document.querySelectorAll(".v2nb").forEach(function(b){ b.classList.toggle("on", b.dataset.view === v); });
+    var gf = id("gfilter"); if(gf) gf.hidden = (v === "set");
+    try{ localStorage.setItem(LS, v); }catch(e){}
+    window.scrollTo({ top:0, behavior:"instant" });
+  }
+
+  function start(){
+    if(!id("v2nav")) return;
+
+    document.querySelectorAll(".v2nb").forEach(function(b){
+      b.addEventListener("click", function(){ show(b.dataset.view); });
+    });
+
+    /* 상세 조건 접기·펴기 */
+    var more = id("gf-more"), body = id("gf-body");
+    if(more && body){
+      more.addEventListener("click", function(){
+        var on = body.hidden;
+        body.hidden = !on;
+        more.classList.toggle("on", on);
+        more.setAttribute("aria-expanded", on ? "true" : "false");
+      });
+    }
+
+    /* 패널마다 들어 있던 작은 필터는 접어 두고 단추로 편다 */
+    var 깔때기 = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" '
+      + 'stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h14l-5.5 6v5l-3 1.5V11z"/></svg>';
+    document.querySelectorAll(".panel").forEach(function(p){
+      if(!p.querySelector(".pfilter")) return;
+      var head = p.querySelector(".panel-head");
+      if(!head || head.querySelector(".pf-toggle")) return;
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "pf-toggle";
+      b.innerHTML = 깔때기 + "필터";
+      b.addEventListener("click", function(){
+        var on = !p.classList.contains("pf-on");
+        p.classList.toggle("pf-on", on);
+        b.classList.toggle("on", on);
+      });
+      head.appendChild(b);
+    });
+
+    /* 기록 내보내기·불러오기는 설정으로 옮긴다 (DOM 만 옮기므로 하던 일은 그대로) */
+    var tools = id("v2-tools");
+    if(tools){
+      ["anote-out","anote-in","anote-file","asv-bar"].forEach(function(x){
+        var e = id(x); if(e) tools.appendChild(e);
+      });
+    }
+
+    /* 말풀이 글은 설정에도 펼쳐 둔다 */
+    var g = document.querySelector("#gfilter .gloss"), box = id("v2-gloss");
+    if(g && box) box.innerHTML = g.innerHTML;
+
+    /* 자료 정보 — 맨 아래 각주를 설정으로 옮긴다 */
+    var ft = document.querySelector("#page-audit > footer.note"), info = id("v2-info");
+    if(ft && info) info.appendChild(ft);
+
+    /* 새로고침 — 필터를 다시 적용하고 시각을 고쳐 적는다 */
+    var rf = id("v2-refresh");
+    if(rf){
+      rf.addEventListener("click", function(){
+        rf.classList.remove("spin"); void rf.offsetWidth; rf.classList.add("spin");
+        var q = id("gf-q");
+        if(q){ q.dispatchEvent(new Event("input", { bubbles:true })); }
+        var co = id("gf-company");
+        if(co){ co.dispatchEvent(new Event("change", { bubbles:true })); }
+        var d = new Date(), p = function(n){ return (n<10?"0":"") + n; };
+        var u = id("v2-updated");
+        if(u) u.textContent = d.getFullYear() + "-" + p(d.getMonth()+1) + "-" + p(d.getDate())
+                            + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+      });
+    }
+
+    var 처음 = "home";
+    try{ 처음 = localStorage.getItem(LS) || "home"; }catch(e){}
+    show(처음);
+  }
+
+  if(document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+  else start();
+})();
+</script>
