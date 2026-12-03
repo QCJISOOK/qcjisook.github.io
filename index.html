@@ -3135,7 +3135,7 @@
     <div class="panel-head">
       <div>
         <div class="panel-title">감사 이력 상세</div>
-        <div class="panel-sub">카드를 누르면 오른쪽에 상세 칸이 열립니다 — 4단계 · 지적사항 · 개선사진</div>
+        <div class="panel-sub">줄을 누르면 오른쪽에 상세 칸이 열립니다 — 4단계 탭 · 지적사항 · 개선사진</div>
       </div>
     </div>
     <div class="filter-bar">
@@ -6008,10 +6008,11 @@ function aSetGrade(wrap, i, g){
 }
 
 function aScoreBar(card, key){
+  const cs = ((typeof auditDetails !== "undefined" && auditDetails[key]) || {}).checkSheet;
   const sb = card && card.querySelector(".acard-score");
-  if(sb && typeof scoreBarsHTML === "function"){
-    sb.innerHTML = scoreBarsHTML(((typeof auditDetails !== "undefined" && auditDetails[key]) || {}).checkSheet);
-  }
+  if(sb && typeof aRowScoreHTML === "function") sb.innerHTML = aRowScoreHTML(cs);   /* 한 줄 표 칸 */
+  const dr = document.getElementById("adraw-score");                                /* 서랍 머리도 함께 */
+  if(dr && _draw && _draw.card === card && typeof scoreBarsHTML === "function") dr.innerHTML = scoreBarsHTML(cs);
 }
 
 
@@ -9370,12 +9371,54 @@ function gapListHTML(key){
 
 /* ---------- main render ---------- */
 
+
+/* ── 한 줄 표에 쓰는 것들 (2026-12-03) ───────────────────────────── */
+function aRowScoreHTML(cs){
+  if(!cs || (cs.mfr == null && cs.dist == null)) return `<i class="ac-none">미기입</i>`;
+  const v = (cs.dist != null) ? cs.dist : cs.mfr;
+  const who = (cs.dist != null) ? "올리브" : "자체";
+  let gap = "";
+  if(cs.mfr != null && cs.dist != null){
+    const g = cs.dist - cs.mfr;
+    const cls = Math.abs(g) >= 5 ? "hi" : (Math.abs(g) >= 1.5 ? "mid" : "lo");
+    gap = `<i class="ac-gap ${cls}">${g > 0 ? "▲" : "▼"} ${Math.abs(g).toFixed(1)}</i>`;
+  }
+  return `<b class="ac-v">${v.toFixed(1)}</b><i class="ac-who">${who}</i>${gap}`;
+}
+
+/* 어디까지 왔나 — 1 방문일정 · 2 문서점검 · 3 현장평가 · 4 시정조치 */
+function auditStep(d){
+  const key = auditKey(d);
+  const det = auditDetails[key] || {};
+  let n = 1;
+  try{ if(docCheck[key] || (complaintDetail[key] || []).length || (det.complaints || []).length) n = 2; }catch(e){}
+  const cs = det.checkSheet;
+  if(cs && (cs.mfr != null || cs.dist != null)) n = 3;
+  try{ if(det.finalDoc || confirmResult[key] || cxCapa[key] || (capaImages[key] || []).length) n = 4; }catch(e){}
+  if(d.finalOutput === "완료") n = 4;
+  return n;
+}
+function aStepHTML(n){
+  let dots = "";
+  for(let i = 1; i <= 4; i++) dots += `<i class="${i <= n ? "on" : ""}"></i>`;
+  return `<b class="ac-step-n">${n}</b><span class="ac-step-s">/ 4</span><span class="ac-dots">${dots}</span>`;
+}
+
 /* ── 감사 이력 상세 — 오른쪽에서 밀려 나오는 칸 (2026-12-03) ─────────────
    카드를 통째로 서랍 안으로 **옮긴다**. 새로 그리지 않고 옮기기만 하므로
    안에 걸어 둔 일(메모 · PDF · 사진 · 현장평가 · 공동 기록)이 그대로 산다.
    닫으면 있던 자리(자리지기)로 돌려놓는다. */
 let _draw = null;                                  /* { card, ph } */
 const ADRAW_W = "oi-audit-draw-wide";
+
+function aDrawTab(n){
+  const w = document.getElementById("adraw-wrap"); if(!w) return;
+  n = String(n || "1");
+  w.setAttribute("data-tab", n);
+  w.querySelectorAll(".adraw-tb").forEach(function(t){ t.classList.toggle("on", t.dataset.ph === n); });
+  const body = document.getElementById("adraw-body");
+  if(body) body.scrollTop = 0;
+}
 
 function aDrawWide(on){
   const w = document.getElementById("adraw-wrap"); if(!w) return;
@@ -9402,12 +9445,21 @@ function aDrawEl(){
         </div>
       </header>
       <div class="adraw-score" id="adraw-score"></div>
+      <nav class="adraw-tabs" id="adraw-tabs" role="tablist">
+        <button class="adraw-tb on" type="button" data-ph="1" role="tab"><i>1</i>방문일정</button>
+        <button class="adraw-tb" type="button" data-ph="2" role="tab"><i>2</i>문서점검</button>
+        <button class="adraw-tb" type="button" data-ph="3" role="tab"><i>3</i>현장평가</button>
+        <button class="adraw-tb" type="button" data-ph="4" role="tab"><i>4</i>시정조치</button>
+      </nav>
       <div class="adraw-body" id="adraw-body"></div>
     </aside>
   </div>`);
   document.body.appendChild(w);
   w.querySelector(".adraw-back").addEventListener("click", aDrawClose);
   w.querySelector("#adraw-x").addEventListener("click", aDrawClose);
+  w.querySelectorAll(".adraw-tb").forEach(function(t){
+    t.addEventListener("click", function(){ aDrawTab(t.dataset.ph); });
+  });
   w.querySelector("#adraw-wide").addEventListener("click", function(){
     const on = !w.classList.contains("wide");
     aDrawWide(on);
@@ -9455,14 +9507,18 @@ function aDrawOpen(card, d){
     ? (String(d.date).replace(/불명확\s*/, "").replace(/[()]/g, "") || "일자 미상") : "";
   document.getElementById("adraw-score").innerHTML = scoreBarsHTML(det.checkSheet);
 
-  const ph = document.createElement("div");                   /* 자리지기 */
-  ph.className = "acard-ph";
+  const ph = document.createElement("div");                   /* 자리지기 — 고른 줄로 보인다 */
+  ph.className = "acard acard-ph";
+  const top = card.querySelector(".acard-top");
+  ph.innerHTML = top ? top.outerHTML : "";
+  ph.addEventListener("click", aDrawClose);
   card.parentNode.insertBefore(ph, card);
   const holder = document.getElementById("adraw-body");
   holder.innerHTML = "";
   holder.appendChild(card);
   card.classList.add("in-draw");
   _draw = { card: card, ph: ph };
+  aDrawTab("1");                                             /* 열 때는 1단계부터 */
   w.hidden = false;
   document.body.classList.add("adraw-on");
   holder.scrollTop = 0;
@@ -9494,27 +9550,24 @@ function renderAuditCards(){
   const rows = auditFiltered();
   document.getElementById("audit-count").textContent = rows.length + " / " + auditData.length + "건";
   const wrap = document.getElementById("audit-cards");
-  wrap.innerHTML = rows.map((d,i)=>{
+  wrap.innerHTML = `<div class="atab-head">
+      <span>분기 · 감사일</span><span>제조사</span><span>진행 상태</span>
+      <span>종합 점수</span><span>현재 단계</span><span></span>
+    </div>` + rows.map((d,i)=>{
     const key = auditKey(d);
     const det = auditDetails[key] || {};
-    const nIssue = auditIssueCount(d);
-    const nComp  = auditComplaintCount(d);
-    const nPhoto = auditPhotoCount(d);
     return `
     <div class="acard" data-key="${esc(key)}">
-      <button class="acard-top" aria-expanded="false">
-        <div class="acard-when">
-          <span class="acard-yq">${d.year} ${esc(d.quarter.replace(/\(.*\)/,""))}</span>
-          <span class="acard-date">${esc(String(d.date).replace(/불명확\s*/,"").replace(/[()]/g,"") || "일자 미상")}</span>
-        </div>
-        <div class="acard-who">
-          <div class="acard-name">${esc(d.company)}</div>
-          <div class="acard-chips">${statusChip(d.finalOutput)}${capaChip(d.capa)}</div>
-        </div>
-        <div class="acard-score">${scoreBarsHTML(det.checkSheet)}</div>
-        <div class="acard-stats">
-          <span class="acard-caret">▶</span>
-        </div>
+      <button class="acard-top" aria-expanded="false" title="${esc(d.company)} — 누르면 오른쪽에 상세가 열립니다">
+        <span class="acard-when">
+          <b class="acard-yq">${d.year} ${esc(d.quarter.replace(/\(.*\)/,""))}</b>
+          <i class="acard-date">${esc(String(d.date).replace(/불명확\s*/,"").replace(/[()]/g,"") || "일자 미상")}</i>
+        </span>
+        <span class="acard-name">${esc(d.company)}</span>
+        <span class="acard-chips">${statusChip(d.finalOutput)}${capaChip(d.capa)}</span>
+        <span class="acard-score">${aRowScoreHTML(det.checkSheet)}</span>
+        <span class="acard-step">${aStepHTML(auditStep(d))}</span>
+        <span class="acard-caret">▸</span>
       </button>
       <div class="acard-body" hidden></div>
     </div>`;
@@ -13475,12 +13528,82 @@ showPage("audit");
 
   /* 서랍 속에서는 카드 머리를 숨기고 테두리를 없앤다 — 몸통만 보인다 */
   .adraw .acard{ border:0; border-radius:0; background:none; overflow:visible; }
-  .adraw .acard-top{ display:none; }
+  .adraw .acard-top{ display:none !important; }   /* 표 줄 규칙이 !important 라 여기도 붙인다 */
   .adraw .acard-body{ border-top:0; background:none; padding:0; }
 
   /* 좁은 폭에서 4단계 머리줄이 답답하지 않게 */
   .adraw .phase-head{ gap:8px; }
   .adraw .doc-block.wide{ max-width:none; }
+
+  /* ===== 감사 이력 목록 — 한 줄 표 (2026-12-03) ===== */
+  :root{ --acol: 150px minmax(0,1fr) 92px 124px 104px 26px; }
+  #audit-cards{ display:block; gap:0; border:1px solid var(--border); border-radius:14px;
+                overflow:hidden; background:#fff; }
+  .atab-head{ display:grid; grid-template-columns:var(--acol); gap:10px; padding:9px 14px;
+              background:var(--surface-2); font-size:11px; font-weight:800; color:var(--muted);
+              letter-spacing:.02em; position:sticky; top:0; z-index:2; }
+  .acard{ border:0; border-top:1px solid var(--border); border-radius:0; background:none; overflow:visible; }
+  .acard-top{ display:grid !important; grid-template-columns:var(--acol); gap:10px; align-items:center;
+              padding:9px 14px; width:100%; text-align:left; }
+  .acard-top:hover{ background:var(--accent-tint); }
+  .acard-when{ display:flex; flex-direction:column; gap:1px; }
+  .acard-yq{ font-family:var(--font-mono); font-size:12px; font-weight:800; color:var(--accent-strong);
+             white-space:nowrap; }
+  .acard-date{ font-family:var(--font-mono); font-size:11px; font-style:normal; color:var(--muted);
+               white-space:nowrap; }
+  .acard-name{ font-size:14.5px; font-weight:800; letter-spacing:-.01em; margin:0; color:var(--ink);
+               overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .acard-chips{ display:flex; gap:4px; align-items:center; }
+  .acard-score{ display:flex; align-items:baseline; gap:5px; flex-direction:row; }
+  .ac-v{ font-family:var(--font-mono); font-size:14.5px; font-weight:800; color:var(--ink); }
+  .ac-who{ font-size:10.5px; font-style:normal; font-weight:700; color:var(--muted); }
+  .ac-none{ font-size:11.5px; font-style:normal; color:var(--muted); }
+  .ac-gap{ font-size:10.5px; font-style:normal; font-weight:700; color:var(--muted); }
+  .ac-gap.hi{ color:var(--critical); } .ac-gap.mid{ color:var(--warn); } .ac-gap.lo{ color:var(--good); }
+  .acard-step{ display:flex; align-items:center; gap:5px; }
+  .ac-step-n{ font-family:var(--font-mono); font-size:14px; font-weight:800; color:var(--accent-strong); }
+  .ac-step-s{ font-size:10.5px; color:var(--muted); }
+  .ac-dots{ display:inline-flex; gap:2px; margin-left:2px; }
+  .ac-dots i{ width:5px; height:5px; border-radius:50%; background:var(--surface-3); }
+  .ac-dots i.on{ background:var(--accent); }
+  .acard-caret{ width:auto; height:auto; border:0; background:none; color:var(--muted); font-size:13px;
+                justify-self:end; }
+  .acard.open .acard-caret{ transform:none; background:none; color:var(--accent-strong); }
+  /* 고른 줄 — 서랍이 열려 있는 동안 자리에 남는다 */
+  .acard-ph{ display:block; background:var(--accent-tint); box-shadow:inset 3px 0 0 var(--accent); cursor:pointer; }
+  .acard-ph .acard-top{ pointer-events:none; }
+  .acard-ph .acard-name{ color:var(--accent-strong); }
+  @media (max-width:980px){
+    .atab-head{ display:none; }
+    .acard-top{ grid-template-columns:1fr auto !important; gap:4px 10px; padding:11px 13px; }
+    .acard-when{ flex-direction:row; gap:8px; align-items:baseline; }
+    .acard-name{ grid-column:1 / -1; font-size:15.5px; }
+  }
+
+  /* ===== 서랍 — 4단계 가로 탭 (2026-12-03) ===== */
+  .adraw{ width:min(94vw, 680px); }
+  .adraw-tabs{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; flex:none;
+               padding:8px 12px 0; border-bottom:1px solid var(--border); background:#fff; }
+  .adraw-tb{ display:flex; align-items:center; justify-content:center; gap:5px; cursor:pointer;
+             font-family:inherit; font-size:12px; font-weight:700; color:var(--muted);
+             background:none; border:0; border-bottom:2px solid transparent; padding:8px 4px 9px;
+             white-space:nowrap; transition:color .14s, border-color .14s; }
+  .adraw-tb i{ display:grid; place-items:center; width:16px; height:16px; border-radius:5px;
+               background:var(--surface-3); color:var(--muted); font-style:normal; font-size:10px; font-weight:800; }
+  .adraw-tb:hover{ color:var(--ink-2); }
+  .adraw-tb.on{ color:var(--accent-strong); border-bottom-color:var(--accent); }
+  .adraw-tb.on i{ background:var(--accent); color:#fff; }
+
+  /* 세로 아코디언을 걷어내고 고른 단계만 보인다 */
+  #adraw-body .ph-all{ display:none; }
+  #adraw-body .ph-head{ display:none; }
+  #adraw-body .ph-row{ padding:0 0 8px; border:0; background:none; display:flex; justify-content:flex-end; }
+  #adraw-body .phase{ border:0; background:none; margin:0; padding:0; }
+  #adraw-body .phase-body[hidden]{ display:block !important; }
+  .adraw-wrap[data-tab="1"] #adraw-body .phase:not(:has(> .phase-body[data-phgrp="1"])){ display:none; }
+  .adraw-wrap[data-tab="2"] #adraw-body .phase:not(:has(> .phase-body[data-phgrp="2"])){ display:none; }
+  .adraw-wrap[data-tab="3"] #adraw-body .phase:not(:has(> .phase-body[data-phgrp="3"])){ display:none; }
+  .adraw-wrap[data-tab="4"] #adraw-body .phase:not(:has(> .phase-body[data-phgrp="4"])){ display:none; }
 
   /* ===== 방문일정 시간 칸이 두 줄로 접히던 것 (2026-12-03) ===== */
   .vp-ag li{ grid-template-columns:132px minmax(0,1fr); }
