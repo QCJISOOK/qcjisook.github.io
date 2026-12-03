@@ -3135,7 +3135,7 @@
     <div class="panel-head">
       <div>
         <div class="panel-title">감사 이력 상세</div>
-        <div class="panel-sub">카드를 클릭하면 지적사항·개선사진이 펼쳐집니다</div>
+        <div class="panel-sub">카드를 누르면 오른쪽에 상세 칸이 열립니다 — 4단계 · 지적사항 · 개선사진</div>
       </div>
     </div>
     <div class="filter-bar">
@@ -3459,11 +3459,10 @@ function renderAuditYearChart(){
     b.addEventListener("click", ()=>{
       const key = b.dataset.yrkey;
       // 감사 이력 카드 목록에서 해당 건을 펼치고 스크롤
-      const card = document.querySelector(`#audit-cards .acard[data-key="${key}"]`);
-      if(card){
-        if(card.querySelector(".acard-body").hidden) card.querySelector(".acard-top").click();
-        card.scrollIntoView({behavior:"smooth", block:"center"});
-      }
+      /* 목록이 다른 화면에 있어도 서랍은 바로 열린다 */
+      const card = document.querySelector(`.acard[data-key="${key}"]`);
+      if(card && !card.classList.contains("in-draw")) aCardShow(card, auditData.filter(function(x){
+        return auditKey(x) === key; })[0]);
     });
   });
 }
@@ -9370,7 +9369,127 @@ function gapListHTML(key){
 }
 
 /* ---------- main render ---------- */
+
+/* ── 감사 이력 상세 — 오른쪽에서 밀려 나오는 칸 (2026-12-03) ─────────────
+   카드를 통째로 서랍 안으로 **옮긴다**. 새로 그리지 않고 옮기기만 하므로
+   안에 걸어 둔 일(메모 · PDF · 사진 · 현장평가 · 공동 기록)이 그대로 산다.
+   닫으면 있던 자리(자리지기)로 돌려놓는다. */
+let _draw = null;                                  /* { card, ph } */
+const ADRAW_W = "oi-audit-draw-wide";
+
+function aDrawWide(on){
+  const w = document.getElementById("adraw-wrap"); if(!w) return;
+  w.classList.toggle("wide", !!on);
+  const b = document.getElementById("adraw-wide");
+  if(b) b.textContent = on ? "좁게" : "넓게";
+}
+
+function aDrawEl(){
+  let w = document.getElementById("adraw-wrap");
+  if(w) return w;
+  w = el(`<div id="adraw-wrap" class="adraw-wrap" hidden>
+    <div class="adraw-back"></div>
+    <aside class="adraw" role="dialog" aria-modal="true" aria-label="감사 이력 상세">
+      <header class="adraw-head">
+        <div class="adraw-meta">
+          <div class="adraw-chips" id="adraw-chips"></div>
+          <div class="adraw-name" id="adraw-name"></div>
+          <div class="adraw-sub" id="adraw-sub"></div>
+        </div>
+        <div class="adraw-act">
+          <button class="adraw-b" id="adraw-wide" type="button" title="넓게 / 좁게 보기">넓게</button>
+          <button class="adraw-b x" id="adraw-x" type="button" title="닫기 (Esc)">✕</button>
+        </div>
+      </header>
+      <div class="adraw-score" id="adraw-score"></div>
+      <div class="adraw-body" id="adraw-body"></div>
+    </aside>
+  </div>`);
+  document.body.appendChild(w);
+  w.querySelector(".adraw-back").addEventListener("click", aDrawClose);
+  w.querySelector("#adraw-x").addEventListener("click", aDrawClose);
+  w.querySelector("#adraw-wide").addEventListener("click", function(){
+    const on = !w.classList.contains("wide");
+    aDrawWide(on);
+    try{ localStorage.setItem(ADRAW_W, on ? "1" : "0"); }catch(e){}
+  });
+  document.addEventListener("keydown", function(e){
+    if(e.key !== "Escape" || w.hidden) return;
+    if(document.getElementById("capa-lightbox")) return;      /* 사진 뷰어가 먼저 닫힌다 */
+    aDrawClose();
+  });
+  let 넓게 = false;
+  try{ 넓게 = localStorage.getItem(ADRAW_W) === "1"; }catch(e){}
+  aDrawWide(넓게);
+  return w;
+}
+
+function aDrawClose(){
+  const w = document.getElementById("adraw-wrap");
+  if(!w || w.hidden) return;
+  if(_draw && _draw.ph && _draw.ph.parentNode){
+    const card = _draw.card;
+    card.classList.remove("in-draw", "open");
+    const body = card.querySelector(".acard-body");
+    if(body) body.hidden = true;
+    const top = card.querySelector(".acard-top");
+    if(top) top.setAttribute("aria-expanded", "false");
+    _draw.ph.parentNode.replaceChild(card, _draw.ph);         /* 있던 자리로 */
+  }
+  _draw = null;
+  w.hidden = true;
+  document.body.classList.remove("adraw-on");
+}
+
+function aDrawOpen(card, d){
+  const w = aDrawEl();
+  aDrawClose();
+  const key = card.dataset.key;
+  const det = auditDetails[key] || {};
+  const 분기 = String((d && d.quarter) || "").replace(/\(.*\)/, "").trim();
+  document.getElementById("adraw-chips").innerHTML = d
+    ? `<span class="adraw-yq">${d.year} ${esc(분기)}</span>` + statusChip(d.finalOutput) + capaChip(d.capa)
+    : "";
+  document.getElementById("adraw-name").textContent = d ? d.company : "";
+  document.getElementById("adraw-sub").textContent = d
+    ? (String(d.date).replace(/불명확\s*/, "").replace(/[()]/g, "") || "일자 미상") : "";
+  document.getElementById("adraw-score").innerHTML = scoreBarsHTML(det.checkSheet);
+
+  const ph = document.createElement("div");                   /* 자리지기 */
+  ph.className = "acard-ph";
+  card.parentNode.insertBefore(ph, card);
+  const holder = document.getElementById("adraw-body");
+  holder.innerHTML = "";
+  holder.appendChild(card);
+  card.classList.add("in-draw");
+  _draw = { card: card, ph: ph };
+  w.hidden = false;
+  document.body.classList.add("adraw-on");
+  holder.scrollTop = 0;
+}
+
+/* 카드 몸통을 아직 안 채웠으면 채우고 서랍을 연다 */
+function aCardShow(card, d){
+  const body = card.querySelector(".acard-body");
+  if(!body) return;
+  if(!body.dataset.filled){
+    const key = card.dataset.key;
+    const det = auditDetails[key] || {};
+    body.innerHTML = auditBodyHTML(key, det);
+    body.dataset.filled = "1";
+    bindCapaGallery(body, key);
+    bindComplaintToggles(body); bindSelfGradeToggles(body); bindFindToggles(body); bindPhaseToggles(body);
+    bindLawChips(body);
+  }
+  body.hidden = false;
+  card.classList.add("open");
+  const top = card.querySelector(".acard-top");
+  if(top) top.setAttribute("aria-expanded", "true");
+  aDrawOpen(card, d);
+}
+
 function renderAuditCards(){
+  try{ aDrawClose(); }catch(e){}
   aEvalApplyAll();
   const rows = auditFiltered();
   document.getElementById("audit-count").textContent = rows.length + " / " + auditData.length + "건";
@@ -9401,23 +9520,11 @@ function renderAuditCards(){
     </div>`;
   }).join("");
 
-  wrap.querySelectorAll(".acard").forEach(card=>{
+  wrap.querySelectorAll(".acard").forEach((card, i)=>{
     const btn = card.querySelector(".acard-top");
-    const body = card.querySelector(".acard-body");
     btn.addEventListener("click", ()=>{
-      const opening = body.hidden;
-      body.hidden = !opening;
-      card.classList.toggle("open", opening);
-      btn.setAttribute("aria-expanded", String(opening));
-      if(opening && !body.dataset.filled){
-        const key = card.dataset.key;
-        const det = auditDetails[key] || {};
-        body.innerHTML = auditBodyHTML(key, det);
-        body.dataset.filled = "1";
-        bindCapaGallery(body, key);
-        bindComplaintToggles(body); bindSelfGradeToggles(body); bindFindToggles(body); bindPhaseToggles(body);
-        bindLawChips(body);
-      }
+      if(card.classList.contains("in-draw")){ aDrawClose(); return; }
+      aCardShow(card, rows[i]);
     });
   });
 }
@@ -13331,6 +13438,54 @@ showPage("audit");
   .v2gloss-box > div{ font-size:12.5px; line-height:1.75; color:var(--ink-2); }
   .v2gloss-box > div + div{ margin-top:2px; }
   .v2info .note{ margin:0; }
+
+  /* ===== 감사 이력 상세 — 오른쪽 서랍 (2026-12-03) ===== */
+  .acard-ph{ display:none; }
+  .adraw-wrap{ position:fixed; inset:0; z-index:60; }
+  .adraw-wrap[hidden]{ display:none; }
+  .adraw-back{ position:absolute; inset:0; background:rgba(17,24,39,.38); animation:adrFade .18s ease-out; }
+  .adraw{
+    position:absolute; top:0; right:0; height:100%; width:min(94vw, 640px);
+    display:flex; flex-direction:column; background:#fff;
+    border-left:1px solid var(--border); box-shadow:-20px 0 50px rgba(17,24,39,.18);
+    animation:adrIn .22s cubic-bezier(.22,.8,.3,1);
+  }
+  .adraw-wrap.wide .adraw{ width:min(96vw, 1180px); }
+  @keyframes adrIn{ from{ transform:translateX(30px); opacity:.35; } to{ transform:none; opacity:1; } }
+  @keyframes adrFade{ from{ opacity:0; } to{ opacity:1; } }
+
+  .adraw-head{ display:flex; align-items:flex-start; gap:12px; padding:15px 18px 12px;
+               border-bottom:1px solid var(--border); flex:none; }
+  .adraw-meta{ min-width:0; flex:1; }
+  .adraw-chips{ display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
+  .adraw-yq{ font-family:var(--font-mono); font-size:11.5px; font-weight:800; color:var(--accent-strong);
+             background:var(--accent-tint); border-radius:7px; padding:2px 8px; white-space:nowrap; }
+  .adraw-name{ font-size:19px; font-weight:800; letter-spacing:-.02em; line-height:1.25; color:var(--ink); }
+  .adraw-sub{ margin-top:3px; font-family:var(--font-mono); font-size:12px; color:var(--muted); }
+  .adraw-act{ display:flex; gap:6px; flex:none; }
+  .adraw-b{ cursor:pointer; font-family:inherit; font-size:12px; font-weight:700; color:var(--ink-2);
+            background:var(--surface-2); border:1px solid transparent; border-radius:9px; padding:6px 11px; }
+  .adraw-b:hover{ background:var(--surface-3); color:var(--ink); }
+  .adraw-b.x{ font-size:13px; padding:6px 10px; }
+  .adraw-score{ padding:9px 18px; border-bottom:1px solid var(--border); background:var(--surface-2); flex:none; }
+  .adraw-score:empty{ display:none; }
+  .adraw-body{ flex:1; min-height:0; overflow:auto; overscroll-behavior:contain;
+               padding:14px 16px 30px; background:var(--bg); }
+  body.adraw-on{ overflow:hidden; }
+
+  /* 서랍 속에서는 카드 머리를 숨기고 테두리를 없앤다 — 몸통만 보인다 */
+  .adraw .acard{ border:0; border-radius:0; background:none; overflow:visible; }
+  .adraw .acard-top{ display:none; }
+  .adraw .acard-body{ border-top:0; background:none; padding:0; }
+
+  /* 좁은 폭에서 4단계 머리줄이 답답하지 않게 */
+  .adraw .phase-head{ gap:8px; }
+  .adraw .doc-block.wide{ max-width:none; }
+
+  /* ===== 방문일정 시간 칸이 두 줄로 접히던 것 (2026-12-03) ===== */
+  .vp-ag li{ grid-template-columns:132px minmax(0,1fr); }
+  .vp-t{ white-space:nowrap; }
+  @media (max-width:520px){ .vp-ag li{ grid-template-columns:118px minmax(0,1fr); gap:8px; } }
 
   /* 10) 좁은 화면 */
   @media (max-width:1100px){
