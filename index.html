@@ -9387,6 +9387,30 @@ function gapListHTML(key){
 
 
 
+
+/* ── 개선 일자 · 회신기한 (2026-12-04) ─────────────────────────────
+   자료가 따로 들어 있지 않고 평가서 글(finalDoc.capa)과 비고에 적혀 있다.
+   「평가일 YYYY-MM-DD」(개선 끝난 날)를 먼저 찾고, 없으면 「회신기한 YYYY-MM-DD」. */
+function auditFixDate(d){
+  const key = auditKey(d);
+  const det = auditDetails[key] || {};
+  const fd = det.finalDoc || {};
+  const 글 = [fd.capa, fd.result, fd.issue, d.note].filter(Boolean).join("  ");
+  let m = 글.match(/(?:평가일|개선완료일|회신일|개선일)\s*[:：]?\s*(\d{4}-\d{2}-\d{2})/);
+  if(m) return { date: m[1], kind: "done" };
+  m = 글.match(/회신기한\s*[:：]?\s*(\d{4}-\d{2}-\d{2})/);
+  if(m) return { date: m[1], kind: "due" };
+  return null;
+}
+function aFixDateHTML(d){
+  const r = auditFixDate(d);
+  if(!r) return '<i class="ac-none">—</i>';
+  if(r.kind === "done") return '<b class="fx-d">' + r.date + '</b><i class="fx-t">회신</i>';
+  const 늦음 = d.finalOutput !== "완료" && r.date < new Date().toISOString().slice(0, 10);
+  return '<b class="fx-d' + (늦음 ? " late" : "") + '">' + r.date + '</b>'
+       + '<i class="fx-t' + (늦음 ? " late" : "") + '">' + (늦음 ? "기한 지남" : "기한") + '</i>';
+}
+
 /* ── 표 가운데를 채울 것들 (2026-12-04) ───────────────────────────── */
 /* 그 감사 건의 사후·사전 불만 건수 */
 function auditCx(d){
@@ -9586,6 +9610,7 @@ function aDrawEl(){
           <div class="adraw-chips" id="adraw-chips"></div>
           <div class="adraw-name" id="adraw-name"></div>
           <div class="adraw-sub" id="adraw-sub"></div>
+          <div class="adraw-side" id="adraw-side"></div>
         </div>
         <div class="adraw-act">
           <button class="adraw-b" id="adraw-wide" type="button" title="넓게 / 좁게 보기">넓게</button>
@@ -9651,7 +9676,13 @@ function aDrawOpen(card, d){
     ? `<span class="adraw-yq">${d.year} ${esc(분기)}</span>` + statusChip(d.finalOutput) + capaChip(d.capa)
     : "";
   document.getElementById("adraw-name").textContent = d ? coName(d.company) : "";
-  document.getElementById("adraw-sub").textContent = d ? auditDateText(d.date) : "";
+  document.getElementById("adraw-sub").innerHTML = d
+    ? esc(auditDateText(d.date))
+      + (d.note ? '<span class="adraw-note">' + esc(d.note) + '</span>' : "")
+    : "";
+  /* 목록에서 뺀 「불만·지적」과 「단계 현황」은 여기서 본다 */
+  const 곁 = document.getElementById("adraw-side");
+  if(곁) 곁.innerHTML = d ? (aCxBadgeHTML(d) + aStepChipsHTML(d)) : "";
   document.getElementById("adraw-score").innerHTML = aScoreKpiHTML(det.checkSheet);
 
   const ph = document.createElement("div");                   /* 자리지기 — 고른 줄로 보인다 */
@@ -9720,25 +9751,23 @@ function renderAuditCards(){
   }catch(e){}
   const wrap = document.getElementById("audit-cards");
   wrap.innerHTML = `<div class="atab-head">
-      <span>분기 · 감사일</span><span>제조사</span><span>불만 · 지적</span><span>비고</span>
-      <span>진행 상태</span><span>종합 점수</span><span>단계 현황</span><span></span>
+      <span>분기</span><span>제조사</span><span>실사 일자</span><span>개선 일자 · 회신기한</span>
+      <span class="r">제조사 평가</span><span class="r">올리브 평가</span><span>진행 상태</span>
     </div>` + rows.map((d,i)=>{
     const key = auditKey(d);
     const det = auditDetails[key] || {};
     return `
     <div class="acard" data-key="${esc(key)}">
       <button class="acard-top" aria-expanded="false" title="${esc(d.company)} — 누르면 오른쪽에 상세가 열립니다">
-        <span class="acard-when">
-          <b class="acard-yq">${d.year} ${esc(d.quarter.replace(/\(.*\)/,""))}</b>
-          <i class="acard-date">${esc(auditDateText(d.date))}</i>
-        </span>
+        <span class="acard-yq">${d.year} ${esc(d.quarter.replace(/\(.*\)/,""))}</span>
         <span class="acard-name">${esc(coName(d.company))}</span>
-        <span class="acard-cx">${aCxBadgeHTML(d)}</span>
-        <span class="acard-note" title="${esc(d.note || "")}">${d.note ? esc(d.note) : '<i class="ac-none">—</i>'}</span>
-        <span class="acard-chips">${statusChip(d.finalOutput)}${capaChip(d.capa)}</span>
-        <span class="acard-score">${aRowScoreHTML(det.checkSheet)}</span>
-        <span class="acard-step">${aStepChipsHTML(d)}</span>
-        <span class="acard-caret">▸</span>
+        <span class="acard-date">${esc(auditDateText(d.date))}</span>
+        <span class="acard-fix">${aFixDateHTML(d)}</span>
+        <span class="acard-sc mfr">${det.checkSheet && det.checkSheet.mfr != null
+            ? det.checkSheet.mfr.toFixed(1) : '<i class="ac-none">—</i>'}</span>
+        <span class="acard-sc dist">${det.checkSheet && det.checkSheet.dist != null
+            ? '<b>' + det.checkSheet.dist.toFixed(1) + '</b>' : '<i class="ac-none">—</i>'}</span>
+        <span class="acard-chips">${statusChip(d.finalOutput)}${capaChip(d.capa)}<i class="acard-caret">›</i></span>
       </button>
       <div class="acard-body" hidden></div>
     </div>`;
@@ -13944,15 +13973,65 @@ showPage("audit");
   #adraw-body .cx3, #adraw-body .cx3-body, #adraw-body .c3-box{ min-width:0; max-width:100%; }
   #adraw-body table{ width:100%; }
 
+  /* ═════ 2026-12-04 — 일정·점수 중심 한 줄 표 ═════ */
+  .atab-head > span.r, .acard-top > .acard-sc{ text-align:right; justify-content:flex-end; }
+  .atab-head > span{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .acard-top > span{ white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+
+  .acard-yq{
+    display:inline-block; justify-self:start; font-family:var(--font-mono); font-size:11.5px;
+    font-weight:800; color:var(--accent-strong); background:var(--accent-tint);
+    border-radius:7px; padding:3px 8px; white-space:nowrap;
+  }
+  .acard-top > .acard-name{ font-size:14.5px; font-weight:800; color:var(--ink); }
+  .acard-top > .acard-date{
+    font-family:var(--font-mono); font-size:12px; font-style:normal; color:var(--ink-2);
+    font-variant-numeric:tabular-nums;
+  }
+  .acard-fix{ display:flex; align-items:baseline; gap:6px; }
+  .fx-d{ font-family:var(--font-mono); font-size:12px; font-weight:700; color:var(--ink-2);
+         font-variant-numeric:tabular-nums; }
+  .fx-d.late{ color:var(--critical); font-weight:800; }
+  .fx-t{ font-style:normal; font-size:10px; font-weight:700; color:var(--muted);
+         background:var(--surface-2); border-radius:5px; padding:2px 5px; }
+  .fx-t.late{ color:#fff; background:var(--critical); }
+
+  .acard-sc{
+    display:block; font-family:var(--font-mono); font-size:13.5px; font-weight:700;
+    color:var(--ink-2); font-variant-numeric:tabular-nums;
+  }
+  .acard-sc.dist b{ font-size:14.5px; font-weight:800; color:var(--accent-strong); }
+  .acard-sc .ac-none{ font-weight:400; }
+  .ac-none{ font-size:12px; font-style:normal; color:var(--border-strong); }
+
+  .acard-chips{ display:flex; align-items:center; gap:6px; justify-content:space-between;
+                padding-left:14px; border-left:1px solid var(--border); }
+  .atab-head > span:last-child{ padding-left:14px; }
+  .acard-top > .acard-caret{ font-style:normal; font-size:15px; color:var(--border-strong); }
+  .acard:hover > .acard-top .acard-caret{ color:var(--accent); }
+
+  /* 서랍 머리 — 목록에서 뺀 것들을 여기서 본다 */
+  .adraw-note{
+    display:block; margin-top:5px; font-family:var(--font-kr); font-size:11.5px; line-height:1.5;
+    color:var(--muted); white-space:normal; word-break:keep-all;
+  }
+  .adraw-side{ display:flex; align-items:center; gap:5px; flex-wrap:wrap; margin-top:8px; }
+  .adraw-side:empty{ display:none; }
+
+  /* 오른쪽 위 단추가 잘리지 않게 */
+  .v2wrap, .page, .v2head{ min-width:0; }
+  .page{ padding-right:30px; }
+  .v2h-c{ flex-wrap:wrap; row-gap:6px; }
+
   /* ═════ 감사 이력 목록 — 한 줄 표 (2026-12-03) ═════ */
-  :root{ --acol: 148px 182px 196px minmax(130px,1fr) 92px 132px 178px 22px; }
+  :root{ --acol: 108px minmax(132px,1.5fr) minmax(118px,1.1fr) minmax(130px,1.2fr) minmax(84px,.7fr) minmax(84px,.7fr) minmax(126px,1fr); }
   #audit-cards{ display:block; gap:0; border:1px solid var(--border); border-radius:14px;
                 overflow:hidden; background:#fff; }
-  .atab-head{ display:grid; grid-template-columns:var(--acol); gap:10px; padding:9px 14px;
+  .atab-head{ display:grid; grid-template-columns:var(--acol); gap:16px; padding:9px 14px;
               background:var(--surface-2); font-size:11px; font-weight:800; color:var(--muted);
               letter-spacing:.02em; position:sticky; top:0; z-index:2; }
   .acard{ border:0; border-top:1px solid var(--border); border-radius:0; background:none; overflow:visible; }
-  .acard-top{ display:grid !important; grid-template-columns:var(--acol); gap:10px; align-items:center;
+  .acard-top{ display:grid !important; grid-template-columns:var(--acol); gap:16px; align-items:center;
               padding:9px 14px; width:100%; text-align:left; }
   .acard-top:hover{ background:var(--accent-tint); }
   .acard-when{ display:flex; flex-direction:column; gap:1px; }
