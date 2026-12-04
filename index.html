@@ -6012,7 +6012,7 @@ function aScoreBar(card, key){
   const sb = card && card.querySelector(".acard-score");
   if(sb && typeof aRowScoreHTML === "function") sb.innerHTML = aRowScoreHTML(cs);   /* 한 줄 표 칸 */
   const dr = document.getElementById("adraw-score");                                /* 서랍 머리도 함께 */
-  if(dr && _draw && _draw.card === card && typeof scoreBarsHTML === "function") dr.innerHTML = scoreBarsHTML(cs);
+  if(dr && _draw && _draw.card === card && typeof aScoreKpiHTML === "function") dr.innerHTML = aScoreKpiHTML(cs);
 }
 
 
@@ -7202,17 +7202,30 @@ function aFormPdf(name, body){
     setTimeout(function(){ document.title = was; }, 2500);
   }, 350);
 }
+const VP_IC = {
+  date: '<path d="M4 6.5h12M6.5 3.5v2M13.5 3.5v2"/><rect x="3" y="5" width="14" height="12" rx="2.2"/><path d="M7 10h2M11 10h2M7 13.5h2"/>',
+  place: '<path d="M10 17.5s5.5-5.2 5.5-9A5.5 5.5 0 0 0 4.5 8.5c0 3.8 5.5 9 5.5 9z"/><circle cx="10" cy="8.4" r="2"/>',
+  staff: '<circle cx="7.6" cy="7.6" r="2.6"/><path d="M3 16.2c0-2.4 2.1-3.9 4.6-3.9s4.6 1.5 4.6 3.9"/><circle cx="14" cy="8.4" r="2"/><path d="M13 12.6c2.1.1 4 1.3 4 3.6"/>'
+};
+function vpIcon(k){
+  return '<span class="vp-ic"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" '
+    + 'stroke-linecap="round" stroke-linejoin="round">' + VP_IC[k] + '</svg></span>';
+}
 function visitPlanHTML(key){
   const v = visitOf(key);
   if(!v) return `<div class="empty-note">방문일정 안내 자료 없음</div>`;
+  const fact = function(k, label, val){
+    return val ? `<div class="vp-f">${vpIcon(k)}<i>${label}</i><b>${val}</b></div>` : "";
+  };
   return `<div class="vp">
     <div class="vp-facts">
-      ${v.date?`<div class="vp-f"><i>일시</i><b>${esc(v.date)}${v.time?" · "+esc(v.time):""}</b></div>`:""}
-      ${v.place?`<div class="vp-f"><i>장소</i><b>${esc(v.place)}</b></div>`:""}
-      ${v.staff?`<div class="vp-f"><i>참석</i><b>${esc(v.staff)}</b></div>`:""}
+      ${fact("date", "일시", v.date ? esc(v.date) + (v.time ? " · " + esc(v.time) : "") : "")}
+      ${fact("place", "장소", v.place ? esc(v.place) : "")}
+      ${fact("staff", "참석", v.staff ? esc(v.staff) : "")}
     </div>
-    ${(v.agenda||[]).length?`<ol class="vp-ag">${v.agenda.map(function(a){
-      return '<li><span class="vp-t">'+esc(a.t)+'</span><span class="vp-d">'+esc(a.d)+'</span></li>';
+    ${(v.agenda||[]).length?`<ol class="vp-tl">${v.agenda.map(function(a){
+      return '<li><span class="vp-dot"></span><span class="vp-t">'+esc(a.t)+'</span>'
+           + '<span class="vp-d">'+esc(a.d)+'</span></li>';
     }).join("")}</ol>`:""}
     ${v.note?`<div class="vp-note">※ ${esc(v.note)}</div>`:""}
   </div>`;
@@ -9373,6 +9386,79 @@ function gapListHTML(key){
 
 
 
+
+/* ── 표 가운데를 채울 것들 (2026-12-04) ───────────────────────────── */
+/* 그 감사 건의 사후·사전 불만 건수 */
+function auditCx(d){
+  const key = auditKey(d);
+  const out = { post: 0, pre: 0 };
+  const list = (auditDetails[key] || {}).complaints || [];
+  list.forEach(function(c, i){
+    const ph = complaintPhase(key, i);
+    if(ph === "사전") out.pre++; else out.post++;
+  });
+  if(!list.length){
+    try{
+      (complaintDetail[key] || []).forEach(function(c){
+        if(String(c.kind || "") === "사전") out.pre++; else out.post++;
+      });
+    }catch(e){}
+  }
+  return out;
+}
+function aCxBadgeHTML(d){
+  const c = auditCx(d);
+  const n = auditIssueCount(d);
+  const b = [];
+  if(c.post) b.push('<span class="cxb post">사후 <b>' + c.post + '</b></span>');
+  if(c.pre)  b.push('<span class="cxb pre">사전 <b>' + c.pre + '</b></span>');
+  if(!b.length) b.push('<span class="cxb none">—</span>');
+  if(n) b.push('<span class="cxb find">지적 <b>' + n + '</b></span>');
+  return b.join("");
+}
+
+/* 네 단계가 각각 끝났나 — [일정][문서][평가][조치] */
+function auditStepFlags(d){
+  const key = auditKey(d);
+  const det = auditDetails[key] || {};
+  const f = [false, false, false, false];
+  try{ f[0] = !!(visitOf(key) || (regOf(key) || {}).plan); }catch(e){}
+  try{ f[1] = !!(docCheck[key] || (det.complaints || []).length || (complaintDetail[key] || []).length); }catch(e){}
+  const cs = det.checkSheet;
+  f[2] = !!(cs && (cs.mfr != null || cs.dist != null));
+  try{ f[3] = !!(det.finalDoc || confirmResult[key] || cxCapa[key] || (capaImages[key] || []).length); }catch(e){}
+  if(d.finalOutput === "완료") f[3] = true;
+  return f;
+}
+const STEP_NAME = ["일정", "문서", "평가", "조치"];
+function aStepChipsHTML(d){
+  const f = auditStepFlags(d);
+  const 끝 = f.filter(Boolean).length;
+  return '<span class="stepchips" title="끝난 단계 ' + 끝 + ' / 4">'
+    + f.map(function(on, i){
+        return '<i class="' + (on ? "on" : "") + '">' + STEP_NAME[i] + '</i>';
+      }).join("") + '</span>';
+}
+
+/* 서랍 머리에 쓰는 작은 점수 상자 */
+function aScoreKpiHTML(cs){
+  if(!cs || (cs.mfr == null && cs.dist == null)){
+    return '<div class="skpi none">점검Sheet 점수 <b>미기입</b></div>';
+  }
+  const box = function(l, v, cls){
+    return '<div class="skpi-b ' + cls + '"><i>' + l + '</i><b>'
+      + (v == null ? "–" : v.toFixed(1)) + '</b></div>';
+  };
+  let gap = "";
+  if(cs.mfr != null && cs.dist != null){
+    const g = cs.dist - cs.mfr;
+    const cls = Math.abs(g) >= 5 ? "hi" : (Math.abs(g) >= 1.5 ? "mid" : "lo");
+    gap = '<div class="skpi-b gap ' + cls + '"><i>격차</i><b>'
+        + (g > 0 ? "▲ " : "▼ ") + Math.abs(g).toFixed(2) + '</b></div>';
+  }
+  return '<div class="skpi">' + box("업체 자체", cs.mfr, "mfr") + box("올리브", cs.dist, "dist") + gap + '</div>';
+}
+
 /* ── 같은 업체를 한 이름으로 · 같은 날 두 번 올라온 건은 하나만 (2026-12-03) ──
    열쇠(auditKey)는 건드리지 않는다. 적어 둔 메모·평가가 열쇠에 매여 있기 때문이다.
    보이는 이름과 묶음(통계)에만 쓴다. */
@@ -9566,7 +9652,7 @@ function aDrawOpen(card, d){
     : "";
   document.getElementById("adraw-name").textContent = d ? coName(d.company) : "";
   document.getElementById("adraw-sub").textContent = d ? auditDateText(d.date) : "";
-  document.getElementById("adraw-score").innerHTML = scoreBarsHTML(det.checkSheet);
+  document.getElementById("adraw-score").innerHTML = aScoreKpiHTML(det.checkSheet);
 
   const ph = document.createElement("div");                   /* 자리지기 — 고른 줄로 보인다 */
   ph.className = "acard acard-ph";
@@ -9634,8 +9720,8 @@ function renderAuditCards(){
   }catch(e){}
   const wrap = document.getElementById("audit-cards");
   wrap.innerHTML = `<div class="atab-head">
-      <span>분기 · 감사일</span><span>제조사</span><span>진행 상태</span>
-      <span>종합 점수</span><span>현재 단계</span><span></span>
+      <span>분기 · 감사일</span><span>제조사</span><span>불만 · 지적</span><span>비고</span>
+      <span>진행 상태</span><span>종합 점수</span><span>단계 현황</span><span></span>
     </div>` + rows.map((d,i)=>{
     const key = auditKey(d);
     const det = auditDetails[key] || {};
@@ -9647,9 +9733,11 @@ function renderAuditCards(){
           <i class="acard-date">${esc(auditDateText(d.date))}</i>
         </span>
         <span class="acard-name">${esc(coName(d.company))}</span>
+        <span class="acard-cx">${aCxBadgeHTML(d)}</span>
+        <span class="acard-note" title="${esc(d.note || "")}">${d.note ? esc(d.note) : '<i class="ac-none">—</i>'}</span>
         <span class="acard-chips">${statusChip(d.finalOutput)}${capaChip(d.capa)}</span>
         <span class="acard-score">${aRowScoreHTML(det.checkSheet)}</span>
-        <span class="acard-step">${aStepHTML(auditStep(d))}</span>
+        <span class="acard-step">${aStepChipsHTML(d)}</span>
         <span class="acard-caret">▸</span>
       </button>
       <div class="acard-body" hidden></div>
@@ -13693,8 +13781,171 @@ showPage("audit");
   .gimg-gone em{ font-style:normal; font-size:11.5px; font-weight:700; color:var(--accent-strong); }
   .gimg-gone:hover{ border-color:var(--accent); background:var(--accent-tint); }
 
-  /* ===== 감사 이력 목록 — 한 줄 표 (2026-12-03) ===== */
-  :root{ --acol: 150px minmax(0,1fr) 92px 124px 104px 26px; }
+  /* ═════ 2026-12-04 — 표 밀도 · 서랍 꾸밈 · 좁게 보기 ═════ */
+
+  /* ── 목록 표: 제조사 폭 고정 + 가운데 요약 칸 ── */
+  .acard-cx{ display:flex; align-items:center; gap:5px; flex-wrap:wrap; min-width:0; }
+  .cxb{
+    display:inline-flex; align-items:center; gap:3px; white-space:nowrap;
+    font-size:11px; font-weight:700; border-radius:7px; padding:3px 7px;
+    background:var(--surface-2); color:var(--muted);
+  }
+  .cxb b{ font-family:var(--font-mono); font-size:11.5px; font-weight:800; }
+  .cxb.post{ background:#fff1f2; color:#be123c; }
+  .cxb.pre{ background:#eff6ff; color:#1d4ed8; }
+  .cxb.find{ background:#fef3c7; color:#92400e; }
+  .cxb.none{ background:none; color:var(--border-strong); padding-left:2px; }
+
+  .acard-note{
+    font-size:11.5px; color:var(--muted); line-height:1.4; min-width:0;
+    display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  }
+  .stepchips{ display:inline-flex; gap:3px; }
+  .stepchips i{
+    font-style:normal; font-size:10.5px; font-weight:700; line-height:1;
+    padding:4px 6px; border-radius:6px; white-space:nowrap;
+    background:var(--surface-3); color:var(--muted);
+  }
+  .stepchips i.on{ background:var(--accent); color:#fff; }
+
+  /* 줄에 마우스를 올렸을 때 */
+  .acard{ position:relative; }
+  .acard .acard-top{ transition:background-color .13s; }
+  .acard:hover > .acard-top{ background:var(--accent-tint); }
+  .acard::before{
+    content:""; position:absolute; left:0; top:0; bottom:0; width:3px;
+    background:var(--accent); opacity:0; transition:opacity .13s;
+  }
+  .acard:hover::before{ opacity:1; }
+  .acard-ph::before{ opacity:1; }
+
+  /* 머리줄 오른쪽 단추가 잘리지 않게 */
+  .v2head{ padding-right:2px; }
+  .v2h-c{ justify-content:flex-end; }
+  .page{ padding-right:28px; }
+
+  /* ── 서랍 꾸밈 ── */
+  .adraw{ background:#f8f9fc; }
+  .adraw-head{ background:#fff; box-shadow:0 1px 0 rgba(17,24,39,.05); }
+  .adraw-score{ background:#fff; border-bottom:0; padding:0 18px 12px; }
+  .adraw-tabs{ background:#fff; padding:0 14px 10px; border-bottom:1px solid var(--border); gap:0; }
+  #adraw-body{ background:#f8f9fc; padding:16px 16px 34px; }
+
+  /* 점수 — 작은 상자 */
+  .skpi{ display:flex; gap:8px; flex-wrap:wrap; }
+  .skpi-b{
+    flex:1 1 0; min-width:92px; display:flex; flex-direction:column; gap:2px;
+    padding:8px 11px; border-radius:11px; background:var(--surface-2); border:1px solid var(--border);
+  }
+  .skpi-b i{ font-style:normal; font-size:10.5px; font-weight:700; color:var(--muted); }
+  .skpi-b b{ font-family:var(--font-mono); font-size:17px; font-weight:800; color:var(--ink); line-height:1.1; }
+  .skpi-b.dist b{ color:var(--accent-strong); }
+  .skpi-b.gap{ flex:0 0 auto; min-width:96px; }
+  .skpi-b.gap.hi b{ color:var(--critical); } .skpi-b.gap.hi{ background:var(--critical-tint); border-color:transparent; }
+  .skpi-b.gap.mid b{ color:var(--warn); } .skpi-b.gap.mid{ background:var(--warn-tint); border-color:transparent; }
+  .skpi-b.gap.lo b{ color:var(--good); } .skpi-b.gap.lo{ background:var(--good-tint); border-color:transparent; }
+  .skpi.none{
+    font-size:12.5px; color:var(--muted); background:var(--surface-2);
+    border:1px dashed var(--border-strong); border-radius:11px; padding:9px 12px; display:block;
+  }
+  .skpi.none b{ color:var(--ink-2); font-weight:800; }
+
+  /* 4단계 — 세그먼트 탭 */
+  .adraw-tabs{ background:#fff; }
+  .adraw-tabs::before{ content:""; display:none; }
+  .adraw-tb{
+    border-bottom:0; border-radius:9px; padding:7px 4px; margin:0;
+    background:transparent; transition:background-color .14s, color .14s, box-shadow .14s;
+  }
+  .adraw-tabs{ position:relative; }
+  .adraw-tabs{ padding:6px; margin:8px 14px 10px; border:1px solid var(--border);
+               border-radius:12px; background:var(--surface-2); }
+  .adraw-tb.on{
+    background:#fff; color:var(--accent-strong);
+    box-shadow:0 1px 2px rgba(17,24,39,.06), 0 2px 8px rgba(17,24,39,.06);
+  }
+  .adraw-tb:hover:not(.on){ background:rgba(255,255,255,.6); }
+
+  /* 본문 칸을 흰 카드로 */
+  #adraw-body .doc-block{
+    background:#fff; border:1px solid var(--border); border-radius:14px;
+    padding:15px 16px; box-shadow:0 1px 2px rgba(17,24,39,.04);
+  }
+  #adraw-body .doc-block + .doc-block{ margin-top:12px; }
+  #adraw-body .doc-label{ border-bottom:1px solid var(--border); margin-bottom:12px; }
+  #adraw-body .doc-name{ font-size:14.5px; font-weight:800; letter-spacing:-.01em; }
+
+  /* ── 방문일정: 키·값 상자 + 세로 타임라인 ── */
+  .vp-facts{
+    display:flex; flex-direction:column; gap:0; margin-bottom:14px;
+    background:var(--surface-2); border:1px solid var(--border); border-radius:12px; padding:4px 12px;
+  }
+  .vp-f{
+    display:grid; grid-template-columns:24px 44px minmax(0,1fr); gap:9px; align-items:center;
+    padding:9px 0; min-width:0;
+  }
+  .vp-f + .vp-f{ border-top:1px solid var(--border); }
+  .vp-ic{ display:grid; place-items:center; width:24px; height:24px; border-radius:7px;
+          background:var(--accent-tint); color:var(--accent-strong); }
+  .vp-ic svg{ width:14px; height:14px; }
+  .vp-f i{ font-style:normal; font-size:11px; font-weight:800; color:var(--muted); letter-spacing:.02em; }
+  .vp-f b{ font-size:13.5px; font-weight:700; color:var(--ink); line-height:1.5;
+           word-break:keep-all; overflow-wrap:break-word; min-width:0; }
+
+  .vp-tl{ list-style:none; margin:0; padding:0 0 0 2px; position:relative; }
+  .vp-tl li{
+    position:relative; display:grid; grid-template-columns:112px minmax(0,1fr); gap:12px;
+    align-items:baseline; padding:0 0 16px 22px; min-width:0;
+  }
+  .vp-tl li::before{
+    content:""; position:absolute; left:5px; top:9px; bottom:-4px; width:2px; background:var(--border);
+  }
+  .vp-tl li:last-child{ padding-bottom:2px; }
+  .vp-tl li:last-child::before{ display:none; }
+  .vp-dot{
+    position:absolute; left:0; top:5px; width:12px; height:12px; border-radius:50%;
+    background:#fff; border:3px solid var(--accent); box-sizing:border-box;
+  }
+  .vp-tl .vp-t{
+    display:inline-block; font-family:var(--font-mono); font-size:11.5px; font-weight:800;
+    color:var(--accent-strong); background:var(--accent-tint); border-radius:999px;
+    padding:3px 9px; white-space:nowrap; text-align:center;
+  }
+  .vp-tl .vp-d{ font-size:13.5px; font-weight:700; color:var(--ink); line-height:1.5;
+                word-break:keep-all; overflow-wrap:break-word; min-width:0; }
+  .vp-note{ margin-top:4px; }
+
+  /* ── 좁게 볼 때 깨지지 않게 ── */
+  .adraw-head{ flex-wrap:nowrap; }
+  .adraw-meta{ min-width:0; overflow:hidden; }
+  .adraw-act{ flex:0 0 auto; }
+  .adraw-score, .skpi, .skpi-b{ max-width:100%; }
+  #adraw-body *{ min-width:0; }
+  #adraw-body .c3-meta span{ white-space:normal; word-break:keep-all; overflow-wrap:break-word; }
+  #adraw-body .c3-meta{ gap:6px 18px; }
+  #adraw-body .c3-name, #adraw-body .c3-line b, #adraw-body .c3-line p, #adraw-body .rp{
+    word-break:keep-all; overflow-wrap:break-word;
+  }
+  #adraw-body .c3-line{ flex-wrap:wrap; }
+
+  /* 좁게 — 불만 카드를 한 칸으로 세운다 */
+  .adraw-wrap:not(.wide) #adraw-body .cx3{ grid-template-columns:40px minmax(0,1fr); }
+  .adraw-wrap:not(.wide) #adraw-body .c3-photo{
+    grid-column:2; flex-direction:row; flex-wrap:wrap; gap:7px; margin-top:2px;
+  }
+  .adraw-wrap:not(.wide) #adraw-body .c3-pmain{ flex:0 0 150px; max-width:150px; min-height:0; }
+  .adraw-wrap:not(.wide) #adraw-body .c3-pthumbs{ flex:1 1 auto; align-content:flex-start; }
+  .adraw-wrap:not(.wide) #adraw-body .c3-nophoto{ font-size:11.5px; }
+  .adraw-wrap:not(.wide) #adraw-body .c3-name{ font-size:16px; }
+  .adraw-wrap:not(.wide) #adraw-body .c3-meta span{ font-size:13px; }
+  .adraw-wrap:not(.wide) #adraw-body .vp-tl li{ grid-template-columns:104px minmax(0,1fr); gap:9px; }
+
+  /* 가로로 흘러넘치는 것 막기 */
+  #adraw-body .cx3, #adraw-body .cx3-body, #adraw-body .c3-box{ min-width:0; max-width:100%; }
+  #adraw-body table{ width:100%; }
+
+  /* ═════ 감사 이력 목록 — 한 줄 표 (2026-12-03) ═════ */
+  :root{ --acol: 148px 182px 196px minmax(130px,1fr) 92px 132px 178px 22px; }
   #audit-cards{ display:block; gap:0; border:1px solid var(--border); border-radius:14px;
                 overflow:hidden; background:#fff; }
   .atab-head{ display:grid; grid-template-columns:var(--acol); gap:10px; padding:9px 14px;
