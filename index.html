@@ -6223,6 +6223,23 @@ function asvFlat(note){
       });
     });
   });
+  /* 이슈 화면에서 매긴 것도 같이 올린다 (2026-12-07 — 예전엔 02 화면에서만 올리고
+     이 화면은 받기만 해서, 여기서 매긴 귀책·체크가 다른 PC 로 가지 않았다) */
+  try {
+    const S1 = "\u0001";
+    const 깃 = function(sec, k, v){ if(k) out[IXF + S1 + sec + S1 + k] = String(v); };
+    faultSet.forEach(function(k){ 깃("fon", k, "1"); });
+    faultOff.forEach(function(k){ 깃("foff", k, "1"); });
+    cxPick.forEach(function(k){ 깃("pick", k, "1"); });
+    Object.keys(cxStage || {}).forEach(function(k){ if(cxStage[k]) 깃("stage", k, cxStage[k]); });
+    Object.keys(cxPhotoPick || {}).forEach(function(k){ 깃("cxi", k, cxPhotoPick[k]); });
+    Object.keys(issueFix || {}).forEach(function(k){
+      const e = issueFix[k] || {};
+      Object.keys(e).forEach(function(f){
+        out["ix|" + k + S1 + "ed" + S1 + f] = String(e[f] == null ? "" : e[f]);
+      });
+    });
+  } catch(e){}                       /* 아직 안 만들어진 값이면 다음 번에 올라간다 */
   return out;
 }
 function asvItems(note){

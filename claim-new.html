@@ -124,6 +124,50 @@ const 고침읽기 = () => {
   try { return JSON.parse(localStorage.getItem(고침방) || '{}') || {}; } catch (e) { return {}; }
 };
 
+/* ── 함께 적기 — AUDIT 대시보드와 같은 공동 기록 서버 (2026-12-07) ──────────────
+   고친 값을 클레임 번호마다 서버에 올린다. 그래서 다른 PC·다른 주소(통합 포털 iframe
+   포함)에서 열어도 같은 것이 보인다. localStorage 는 빠른 되살리기용 사본일 뿐이다.
+   주소를 통째로 적어 두므로 어느 서버에 올려 두어도 같은 곳을 본다 (상대 경로 아님).
+   보내는 꼴이 text/plain 이라 미리 묻는 요청(preflight)이 없어 CORS 에 걸리지 않는다. */
+const SRV_URL = 'https://script.google.com/macros/s/AKfycbzPchqprUCokJwlJomEmoOcJbWb71izDX0pdbnxxjBPSdLbdxpHjjbWpTLZcVoEsqu1Vw/exec';
+const SRV_KEY = 'hqkyye-x3vezq-kkhfit-p7gj26';
+const SRV_BAG = 'ix@클레임';
+const SRV_SEC = 'edit';
+const 적은이 = (() => { try { return localStorage.getItem('claim-who') || ''; } catch (e) { return ''; } })();
+
+async function srvPull() {
+  const u = SRV_URL + '?k=' + encodeURIComponent(SRV_KEY)
+          + '&since=' + encodeURIComponent('1970-01-01 00:00:00');
+  const r = await fetch(u, { cache: 'no-store' });
+  const j = await r.json();
+  if (!j || !j.ok) throw new Error((j && j.err) || '서버가 받아들이지 않았습니다');
+  const 받음 = {};
+  (j.kv || []).forEach(row => {
+    if (String(row.key) !== SRV_BAG || String(row.sec) !== SRV_SEC) return;
+    const no = String(row.field || '');
+    if (!no) return;
+    const v = String(row.value == null ? '' : row.value);
+    if (!v) { 받음[no] = null; return; }              /* 빈 값 = 그 건은 되돌렸다 */
+    try { 받음[no] = JSON.parse(v); } catch (e) {}
+  });
+  return { 고침: 받음, at: j.at || '' };
+}
+async function srvPush(목록) {                        /* [[번호, 값 또는 null], …] */
+  if (!목록.length) return '';
+  const send = {
+    by: 적은이 || '클레임 화면', k: SRV_KEY, items: [],
+    kv: 목록.map(x => ({ key: SRV_BAG, sec: SRV_SEC, field: x[0],
+                         value: x[1] ? JSON.stringify(x[1]) : '' }))
+  };
+  const r = await fetch(SRV_URL, { method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },   /* 미리 묻지 않게 */
+    body: JSON.stringify(send) });
+  const j = await r.json();
+  if (!j || !j.ok) throw new Error((j && j.err) || '서버가 받아들이지 않았습니다');
+  return j.at || '';
+}
+const 때글 = t => String(t || '').slice(11, 16);
+
 /* ── 꼴 ─────────────────────────────────────────────────── */
 const ST = {
   '접수':   { t:'접수 대기', chip:'bg-slate-100 text-slate-700 ring-slate-200',        dot:'bg-slate-400', bar:'bg-slate-300' },
@@ -756,7 +800,7 @@ function App() {
   const [to, setTo]     = useState('');
   const [기간열림, set기간] = useState(false);
   const [돌림, set돌림] = useState(false);
-  const [갱신, set갱신] = useState('2026-12-07 16:16');
+  const [갱신, set갱신] = useState('2026-12-07 17:51');
 
   /* 목록 쪽 거르개 */
   const [q, setQ]       = useState('');
@@ -781,6 +825,86 @@ function App() {
   const [edits, setEdits] = useState(고침읽기);
   useEffect(() => {
     try { localStorage.setItem(고침방, JSON.stringify(edits)); } catch (e) {}
+  }, [edits]);
+
+  /* 서버와 맞추기 — 들어올 때 서버 것을 먼저 받아 겹치고, 고칠 때마다 올린다 */
+  const [서버, set서버] = useState({ 말: '서버와 맞추는 중…', 나쁨: false });
+  const 올린것 = useRef(null);        /* 마지막으로 서버와 같아진 모습 */
+  const 아직 = useRef(true);          /* 첫 받아오기 전에는 올리지 않는다 */
+
+  useEffect(() => {
+    let 산다 = true;
+    /* 서버가 자다 깨면 첫 번째가 한 번씩 빈다 — 세 번까지 다시 묻는다 */
+    const 받기 = (남은) => srvPull().then(r => {
+      if (!산다) return;
+      setEdits(p => {
+        const q = Object.assign({}, p);
+        Object.keys(r.고침).forEach(no => {
+          if (r.고침[no] === null) delete q[no]; else q[no] = r.고침[no];
+        });
+        올린것.current = JSON.stringify(q);     /* 받아온 것은 다시 올리지 않는다 */
+        return q;
+      });
+      set서버({ 말: '함께 보는 중 · ' + 때글(r.at) + ' 받음', 나쁨: false });
+      아직.current = false;
+    }).catch(e => {
+      if (!산다) return;
+      if (남은 > 0) {
+        set서버({ 말: '서버와 맞추는 중… 다시 묻습니다', 나쁨: false });
+        setTimeout(() => 받기(남은 - 1), 4000);
+        return;
+      }
+      아직.current = false;
+      set서버({ 말: '서버에서 못 받았습니다 — 이 브라우저 것만 보입니다 (30초마다 다시 시도)', 나쁨: true });
+    });
+    받기(3);
+    return () => { 산다 = false; };
+  }, []);
+
+  useEffect(() => {
+    if (아직.current) return;
+    const 지금 = JSON.stringify(edits);
+    if (올린것.current === 지금) return;
+    let 앞 = {};
+    try { 앞 = JSON.parse(올린것.current || '{}'); } catch (e) {}
+    const 바뀐 = [];
+    Object.keys(edits).forEach(no => {
+      if (JSON.stringify(edits[no]) !== JSON.stringify(앞[no])) 바뀐.push([no, edits[no]]);
+    });
+    Object.keys(앞).forEach(no => { if (!(no in edits)) 바뀐.push([no, null]); });
+    if (!바뀐.length) { 올린것.current = 지금; return; }
+    set서버({ 말: '서버에 올리는 중… (' + 바뀐.length + '건)', 나쁨: false });
+    const t = setTimeout(() => {
+      srvPush(바뀐)
+        .then(at => { 올린것.current = 지금; set서버({ 말: '서버 저장 완료 · ' + 때글(at), 나쁨: false }); })
+        .catch(e => set서버({ 말: '서버 저장 실패 — ' + (e.message || '') + ' · 30초 뒤 다시 시도', 나쁨: true }));
+    }, 700);                                   /* 연달아 고치면 묶어서 한 번에 */
+    return () => clearTimeout(t);
+  }, [edits]);
+
+  /* 30초마다 — 못 올린 것이 있으면 다시 올리고, 없으면 남이 적은 것을 받아 온다 */
+  useEffect(() => {
+    const iv = setInterval(() => {
+      if (아직.current) return;
+      if (올린것.current !== JSON.stringify(edits)) { setEdits(p => Object.assign({}, p)); return; }
+      srvPull().then(r => {
+        setEdits(p => {
+          if (올린것.current !== JSON.stringify(p)) return p;    /* 내가 고치는 중이면 건드리지 않는다 */
+          const q = Object.assign({}, p);
+          let 달라짐 = 0;
+          Object.keys(r.고침).forEach(no => {
+            const v = r.고침[no];
+            if (v === null) { if (no in q) { delete q[no]; 달라짐++; } return; }
+            if (JSON.stringify(q[no]) !== JSON.stringify(v)) { q[no] = v; 달라짐++; }
+          });
+          if (!달라짐) return p;
+          올린것.current = JSON.stringify(q);
+          return q;
+        });
+        set서버(x => x.나쁨 ? { 말: '함께 보는 중 · ' + 때글(r.at), 나쁨: false } : x);
+      }).catch(() => {});
+    }, 30000);
+    return () => clearInterval(iv);
   }, [edits]);
   const [뭉치, set뭉치] = useState(null);     /* null 이면 일괄 처리 끔 */
   const [뭉날, set뭉날] = useState('');
@@ -1137,6 +1261,13 @@ function App() {
           <div className="mt-0.5 font-mono text-[11.5px] font-bold text-ink-700">{갱신}</div>
           <div className="mt-1 flex items-center gap-1 text-[10.5px] text-emerald-600">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />시안 자료 · {nf(DATA.length)}건
+          </div>
+          <div className={'mt-1 flex items-start gap-1 text-[10.5px] leading-snug '
+            + (서버.나쁨 ? 'font-bold text-rose-600' : 'text-ink-500')}
+            title="화면에서 고친 값(처리 완료·귀책·처리내용)을 공동 기록 서버와 맞춥니다">
+            <span className={'mt-[3px] h-1.5 w-1.5 shrink-0 rounded-full '
+              + (서버.나쁨 ? 'bg-rose-500' : 'bg-ink-400')} />
+            <span className="min-w-0">{서버.말}</span>
           </div>
         </div>
       </aside>
