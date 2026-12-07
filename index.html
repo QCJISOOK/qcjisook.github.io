@@ -7142,7 +7142,7 @@ function cxPickBarHTML(key){
 }
 
 /* ── 고르는 창 ───────────────────────────────────────────── */
-let _pickKey = "", _pickSel = null, _pickF = { kind:"all", term:"all", q:"" };
+let _pickKey = "", _pickSel = null, _pickOpen = "", _pickF = { kind:"all", term:"all", q:"" };
 
 function cxPickRows(){
   const d = cxAuditOf(_pickKey);
@@ -7171,9 +7171,10 @@ function cxPickListHTML(){
   if(!rows.length) return '<li class="cxp-empty">조건에 맞는 클레임이 없습니다.</li>';
   return rows.map(function(c){
     const on = _pickSel.has(c.no);
+    const 열림 = _pickOpen === c.no;
     const 사진 = (c.shots || []).length;
     const 문서 = (c.files || []).length;
-    return '<li class="cxp-row' + (on ? " on" : "") + '" data-cxpno="' + esc(c.no) + '">'
+    return '<li class="cxp-row' + (on ? " on" : "") + (열림 ? " open" : "") + '" data-cxpno="' + esc(c.no) + '">'
       + '<div class="cxp-top">'
       +   '<label class="cxp-ck" title="협의체에 올릴 품목으로 고르기">'
       +     '<input type="checkbox"' + (on ? " checked" : "") + '><span></span></label>'
@@ -7189,9 +7190,9 @@ function cxPickListHTML(){
       +     '<div class="cxp-pr">' + esc(c.pr || "") + (c.cd ? ' <i>' + esc(c.cd) + '</i>' : '') + '</div>'
       +     (c.cl ? '<div class="cxp-cl">' + esc(String(c.cl).slice(0, 120)) + '</div>' : '')
       +   '</div>'
-      +   '<button type="button" class="cxp-more" aria-expanded="false">상세보기<i>\u2228</i></button>'
-      + '</div>'
-      + '<div class="cxp-det" hidden></div></li>';
+      +   '<button type="button" class="cxp-more" aria-expanded="' + (열림 ? "true" : "false") + '">'
+      +     (열림 ? "접기" : "보기") + '<i>\u203a</i></button>'
+      + '</div></li>';
   }).join("");
 }
 
@@ -7200,8 +7201,9 @@ function cxPickListHTML(){
    창 위에 또 창을 띄우지 않고, 고른 줄 바로 아래로 펴 보인다.
    클레임 대시보드가 들고 있는 칸을 그대로 쓴다. */
 function cxPickDetailHTML(c){
-  const 칸 = function(k, v){
-    return v ? '<div class="cpd-r"><i>' + esc(k) + '</i><b>' + esc(v) + '</b></div>' : "";
+  const 칸 = function(k, v, 넓게){
+    return v ? '<div class="cpd-r' + (넓게 ? " wide" : "") + '"><i>' + esc(k) + '</i><b>'
+      + esc(v) + '</b></div>' : "";
   };
   const 기본 = '<div class="cpd-grid">'
     + 칸("클레임 번호", c.no)
@@ -7209,12 +7211,12 @@ function cxPickDetailHTML(c){
     + 칸("접수일", c.first || c.cust)
     + 칸("처리 상태", (c.st || "") + (c.late ? "  ·  " + c.late + "일 지연" : ""))
     + 칸("브랜드", c.br)
-    + 칸("제품명", (c.pr || "") + (c.cd ? "  [" + c.cd + "]" : ""))
+    + 칸("제품명", (c.pr || "") + (c.cd ? "  [" + c.cd + "]" : ""), 1)
     + 칸("LOT / 사용기한", [c.lot, c.exp].filter(Boolean).join("  /  "))
     + 칸("클레임 유형", [c.mid, c.ty].filter(Boolean).join(" · "))
     + 칸("담당자", [c.rdept && ("등록부서 " + c.rdept), c.remp && ("등록 " + c.remp),
-                  c.pemp && ("처리 " + c.pemp)].filter(Boolean).join("  ·  "))
-    + 칸("비고", c.memo)
+                  c.pemp && ("처리 " + c.pemp)].filter(Boolean).join("  ·  "), 1)
+    + 칸("비고", c.memo, 1)
     + '</div>';
 
   const 내용 = (c.full || c.cl)
@@ -7262,26 +7264,28 @@ function cxPickToggle(li, no){
   li.classList.toggle("on", on);
   const ck = li.querySelector(".cxp-ck input");
   if(ck) ck.checked = on;
-  const bt = li.querySelector(".cxp-pickbtn");
-  if(bt){ bt.classList.toggle("on", on); bt.textContent = on ? "선택 해제" : "이 품목 선택"; }
+  const bt = document.querySelector("#cxp-side .cxp-pickbtn");
+  if(bt && _pickOpen === no){ bt.classList.toggle("on", on); bt.textContent = on ? "선택 해제" : "이 품목 선택"; }
   cxPickCount();
 }
-/* 상세 펴고 접기 */
-function cxPickDet(li, no){
-  const box = li.querySelector(".cxp-det");
-  const bt = li.querySelector(".cxp-more");
+/* 오른쪽 칸에 상세를 띄운다 — 같은 줄을 다시 누르면 접는다 */
+function cxPickSide(no){
+  const box = document.getElementById("cxp-side");
   if(!box) return;
-  if(!box.dataset.filled){
-    const c = cxClaimOf(no);
-    if(!c) return;
-    box.innerHTML = cxPickDetailHTML(c);
-    box.dataset.filled = "1";
-  }
-  const 편다 = box.hidden;
-  box.hidden = !편다;
-  li.classList.toggle("open", 편다);
-  if(bt){ bt.setAttribute("aria-expanded", 편다 ? "true" : "false");
-          bt.innerHTML = (편다 ? "접기" : "상세보기") + '<i>' + (편다 ? "\u2227" : "\u2228") + '</i>'; }
+  _pickOpen = (_pickOpen === no) ? "" : (no || "");
+  const c = _pickOpen ? cxClaimOf(_pickOpen) : null;
+  box.innerHTML = c ? cxPickDetailHTML(c)
+    : '<div class="cxp-hint"><b>왼쪽에서 품목을 누르면</b>'
+      + '<span>클레임 상세 내용 · ERP 처리내용 · 사진이 여기에 보입니다</span></div>';
+  box.scrollTop = 0;
+  const w = document.getElementById("cxpick");
+  if(w) w.querySelectorAll(".cxp-row").forEach(function(li){
+    const 열림 = li.dataset.cxpno === _pickOpen;
+    li.classList.toggle("open", 열림);
+    const bt = li.querySelector(".cxp-more");
+    if(bt){ bt.setAttribute("aria-expanded", 열림 ? "true" : "false");
+            bt.innerHTML = (열림 ? "접기" : "보기") + '<i>\u203a</i>'; }
+  });
 }
 
 function cxPickCount(){                    /* 숫자만 고친다 — 목록은 그대로 둔다 */
@@ -7325,13 +7329,18 @@ function cxPickOpen(key){
     +   '</div>'
     +   '<div class="cxp-bar"><label class="cxp-ck all"><input type="checkbox" class="cxp-allck"><span></span>보이는 것 모두</label>'
     +     '<span class="cxp-count"></span></div>'
-    +   '<ul class="cxp-list"></ul>'
+    +   '<div class="cxp-body">'
+    +     '<ul class="cxp-list"></ul>'
+    +     '<div class="cxp-side" id="cxp-side"></div>'
+    +   '</div>'
     +   '<footer class="cxp-ft"><button type="button" class="cxp-cancel">취소</button>'
     +     '<button type="button" class="cxp-apply"></button></footer>'
     + '</div></div>');
   document.body.appendChild(w);
   document.body.classList.add("adraw-on");
+  _pickOpen = "";
   cxPickPaint();
+  cxPickSide("");                                           /* 처음엔 안내만 */
 
   const 닫기 = function(){ w.remove(); if(!document.getElementById("adraw-wrap")
     || document.getElementById("adraw-wrap").hidden) document.body.classList.remove("adraw-on"); };
@@ -7368,11 +7377,34 @@ function cxPickOpen(key){
     }
     if(e.target.closest("a")) return;                      /* 문서 열기는 그대로 */
     e.preventDefault();
-    if(e.target.closest(".cxp-ck") || e.target.closest(".cxp-pickbtn")){
+    if(e.target.closest(".cxp-ck")){
       cxPickToggle(li, no);                                /* 고르기만 */
       return;
     }
-    cxPickDet(li, no);                                     /* 그 밖은 상세 펴고 접기 */
+    cxPickSide(no);                                        /* 그 밖은 오른쪽에 상세 */
+  });
+  /* 오른쪽 상세 칸 — 사진 크게 보기 · 이 품목 선택 */
+  w.querySelector("#cxp-side").addEventListener("click", function(e){
+    const 사진 = e.target.closest(".cxp-shot");
+    if(사진){
+      e.preventDefault();
+      const c = cxClaimOf(_pickOpen);
+      if(c && (c.shots || []).length){ lbState.list = c.shots; lbShow(parseInt(사진.dataset.cxpi, 10) || 0); }
+      return;
+    }
+    if(e.target.closest("a")) return;
+    const 고름 = e.target.closest(".cxp-pickbtn");
+    if(!고름 || !_pickOpen) return;
+    e.preventDefault();
+    const li = w.querySelector('.cxp-row[data-cxpno="' + _pickOpen.replace(/"/g, '') + '"]');
+    if(li) cxPickToggle(li, _pickOpen);
+    else {
+      if(_pickSel.has(_pickOpen)) _pickSel.delete(_pickOpen); else _pickSel.add(_pickOpen);
+      cxPickCount();
+    }
+    const on = _pickSel.has(_pickOpen);
+    고름.classList.toggle("on", on);
+    고름.textContent = on ? "선택 해제" : "이 품목 선택";
   });
   w.querySelector(".cxp-allck").addEventListener("change", function(e){
     const 모두 = cxPickRows();
@@ -14635,6 +14667,70 @@ showPage("audit");
               box-shadow:0 3px 10px rgba(91,91,214,.28); }
   .cxp-apply:hover{ filter:brightness(1.07); }
   @media (max-width:640px){ .cxp-box{ width:96vw; max-height:92vh; } }
+
+  /* ═════ 고르는 창 — 크게 · 두 칸 (2026-12-07) ═════ */
+  .cxp-box{
+    width:min(1200px, 92vw) !important; max-width:none !important;
+    height:min(860px, 86vh); max-height:86vh;
+  }
+  .cxp-body{ display:flex; flex:1; min-height:0; }
+  .cxp-list{
+    flex:0 0 42%; max-width:42%; margin:0; padding:4px 0; list-style:none;
+    overflow-y:auto; overflow-x:hidden; border-right:1px solid var(--border);
+  }
+  .cxp-side{
+    flex:1 1 58%; min-width:0; overflow-y:auto; overflow-x:hidden;
+    padding:18px 20px 22px; background:#f8f9fc;
+  }
+  .cxp-hint{
+    display:flex; flex-direction:column; gap:6px; align-items:center; justify-content:center;
+    height:100%; min-height:220px; text-align:center; color:var(--muted);
+  }
+  .cxp-hint b{ font-size:14px; font-weight:800; color:var(--ink-2); }
+  .cxp-hint span{ font-size:12.5px; }
+
+  /* 줄 — 한 칸에 담기게 */
+  .cxp-row{ display:block !important; padding:0 !important; cursor:default; }
+  .cxp-top{ display:flex; align-items:flex-start; gap:10px; padding:11px 16px; cursor:pointer; }
+  .cxp-row.open > .cxp-top{ background:var(--accent-tint); box-shadow:inset 3px 0 0 var(--accent); }
+  .cxp-row.on > .cxp-top{ background:#eef2ff; }
+  .cxp-row.on.open > .cxp-top{ background:var(--accent-tint); }
+  .cxp-l1{ gap:6px; }
+  .cxp-pr{ font-size:12.5px; line-height:1.45; }
+  .cxp-cl{ font-size:11px; }
+  .cxp-more{ padding:4px 8px; }
+  .cxp-more i{ font-size:11px; }
+
+  /* 상세 — 글자와 여백을 한 단계 키운다 */
+  .cpd-grid{
+    display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:2px 22px;
+    background:#fff; border:1px solid var(--border); border-radius:12px; padding:6px 16px;
+  }
+  .cpd-r{ grid-template-columns:104px minmax(0,1fr); gap:12px; padding:9px 0; }
+  .cpd-r.wide{ grid-column:1 / -1; }
+  .cpd-r i{ font-size:11.5px; white-space:nowrap; }
+  .cpd-r b{ font-size:13.5px; line-height:1.55; word-break:keep-all; overflow-wrap:break-word; }
+  .cpd-r.wide b{ word-break:break-word; }
+  .cpd-sec{ margin-top:16px; }
+  .cpd-sec h5{ font-size:12.5px; margin-bottom:8px; }
+  .cpd-sec h5 span{ font-size:11px; }
+  .cpd-pre{ font-size:13px; line-height:1.75; padding:12px 14px; max-height:300px; }
+  .cpd-none{ font-size:12.5px; }
+  .cpd-shots{ gap:9px; }
+  .cxp-shot{ width:120px; height:120px; border-radius:11px; }
+  .cxp-shot span{ font-size:11px; right:4px; bottom:4px; }
+  .cpd-file{ padding:9px 12px; }
+  .cpd-file .nm{ font-size:12.5px; }
+  .cpd-ft{ margin-top:16px; }
+  .cxp-pickbtn{ font-size:13px; padding:10px 20px; }
+
+  /* 창이 좁아지면 한 칸으로 */
+  @media (max-width:900px){
+    .cxp-body{ flex-direction:column; }
+    .cxp-list{ flex:1 1 auto; max-width:none; border-right:0; border-bottom:1px solid var(--border); }
+    .cxp-side{ flex:1 1 auto; }
+    .cxp-box{ height:92vh; }
+  }
 
   /* ═════ 2026-12-04 — 일정·점수 중심 한 줄 표 ═════ */
   .atab-head > span.r, .acard-top > .acard-sc{ text-align:right; justify-content:flex-end; }
