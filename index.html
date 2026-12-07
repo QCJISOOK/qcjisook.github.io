@@ -4198,7 +4198,127 @@ function pdfToday(){
   const d = new Date(), z = function(x){ return (x < 10 ? "0" : "") + x; };
   return d.getFullYear() + "-" + z(d.getMonth() + 1) + "-" + z(d.getDate());
 }
-function aSecPdf(node, name, sub){
+/* ── PDF 바로 내려받기 (2026-12-07 요청) ────────────────────────────
+   예전에는 화면 밖 iframe 을 만들어 인쇄 미리보기를 띄웠다. 이제 같은 자리에서
+   html2pdf 로 .pdf 파일을 만들어 바로 내려받는다. 라이브러리를 못 받아 오면
+   (인터넷이 없을 때) 예전처럼 인쇄 창을 띄운다. */
+const APDF_CDN = [
+  "https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",
+  "https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js"
+];
+let _apdfBtn = null;                                  /* 지금 누른 [PDF] 단추 */
+function aPdfBtn(b){ _apdfBtn = b || null; }
+function aPdfBusy(on){
+  const b = _apdfBtn;
+  if(!b) return;
+  if(on){
+    if(b.dataset.apdfwas === undefined) b.dataset.apdfwas = b.textContent;
+    b.textContent = "생성 중…"; b.disabled = true; b.style.opacity = ".6"; b.style.cursor = "default";
+  } else {
+    b.textContent = b.dataset.apdfwas || "PDF";
+    delete b.dataset.apdfwas;
+    b.disabled = false; b.style.opacity = ""; b.style.cursor = "";
+    _apdfBtn = null;
+  }
+}
+/* 파일 이름 — [실사일자]_[제조사]_[문서명].pdf */
+function aPdfWhen(key){
+  try {
+    const d = (typeof cxAuditOf === "function" && cxAuditOf(key)) || null;
+    const t = d && (d.date || d.auditDate || "");
+    if(t) return String(t).slice(0, 10);
+  } catch(e){}
+  return "";
+}
+function aPdfFile(이름, key, 날){
+  const p = String(이름 || "문서").split(" · ");
+  const 문서 = (p[0] || "문서").trim();
+  let 업체 = (p[1] || "").trim();
+  if(!업체 && key) 업체 = String(key).split("|")[2] || "";
+  const when = 날 || aPdfWhen(key) || (key ? String(key).split("|")[0] : "");
+  let 쪽 = 문서.replace(/^\d{4}\s*년?\s*/, "");          /* 앞머리 「2026년」 */
+  if(업체) 쪽 = 쪽.split(업체).join(" ").trim();            /* 겹쳐 들어간 업체명 */
+  쪽 = 쪽.replace(/\s+/g, " ").trim() || 문서;
+  return [when, 업체, 쪽].filter(Boolean).join("_")
+    .replace(/\s+/g, "_").replace(/[\\/:*?"<>|]/g, "").replace(/_+/g, "_");
+}
+function aPdfLoad(d){
+  return new Promise(function(res, rej){
+    if(d.defaultView && d.defaultView.html2pdf) return res();
+    let i = 0;
+    const 다음 = function(){
+      if(i >= APDF_CDN.length) return rej(new Error("PDF 라이브러리를 받지 못했습니다"));
+      const sc = d.createElement("script");
+      sc.src = APDF_CDN[i++];
+      sc.onload = function(){ (d.defaultView && d.defaultView.html2pdf) ? res() : 다음(); };
+      sc.onerror = 다음;
+      (d.head || d.documentElement).appendChild(sc);
+    };
+    다음();
+  });
+}
+/* 그림과 글꼴이 다 떠야 빈 자리로 찍히지 않는다 */
+function aPdfReady(d, 끝){
+  let 셈 = 0;
+  const 돌기 = function(){
+    let 남음 = 0;
+    try { 남음 = Array.prototype.filter.call(d.images || [], function(i){ return !i.complete; }).length; } catch(e){}
+    if(남음 && 셈++ < 90) return setTimeout(돌기, 100);
+    let f = null;
+    try { f = d.fonts && d.fonts.ready; } catch(e){}
+    if(f && f.then) f.then(function(){ setTimeout(끝, 150); }, function(){ setTimeout(끝, 150); });
+    else setTimeout(끝, 150);
+  };
+  돌기();
+}
+function aPdfGo(fr, 이름, 가로, key, 날, 맞춤){
+  const d = fr.contentDocument, w = fr.contentWindow;
+  const 파일 = aPdfFile(이름, key, 날) + ".pdf";
+  const 치우기 = function(){
+    aPdfBusy(false);
+    setTimeout(function(){ try { fr.remove(); } catch(e){} }, 1500);
+  };
+  const 인쇄로 = function(왜){
+    try { if(맞춤) 맞춤(); } catch(e){}          /* 인쇄 때만 한 쪽에 맞춰 줄인다 */
+    try { w.focus(); w.print(); }
+    catch(e){ alert("PDF 를 만들지 못했습니다 — " + (왜 || e.message)); }
+    치우기();
+  };
+  aPdfBusy(true);
+  aPdfReady(d, function(){
+    aPdfLoad(d).then(function(){
+      /* 설정값은 iframe 안에서 만든 것이어야 한다 —
+         바깥에서 만든 배열은 그쪽 Array 가 아니라 「Invalid margin array」 로 튕긴다 */
+      const opt = w.JSON.parse(JSON.stringify({
+        margin: 가로 ? [7, 7, 7, 7] : [10, 9, 11, 9],
+        filename: 파일,
+        image: { type: "jpeg", quality: 0.97 },
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false,
+                       windowWidth: d.body.scrollWidth || (가로 ? 1062 : 710) },
+        jsPDF: { unit: "mm", format: "a4", orientation: 가로 ? "landscape" : "portrait", compress: true },
+        pagebreak: { mode: ["css", "legacy"],
+                     avoid: ["tr", "img", ".doc-block", ".ar-pt tr", ".pdfhd", ".shot", ".ae-row"] }
+      }));
+      return w.html2pdf().set(opt).from(d.body).outputPdf("blob")
+        .then(function(b){ return b.arrayBuffer ? b.arrayBuffer() : new Response(b).arrayBuffer(); })
+        .then(function(buf){
+          /* 파일도 이쪽 창의 것으로 다시 싸서 내려받는다 */
+          const blob = new Blob([new Uint8Array(buf)], { type: "application/pdf" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = 파일;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function(){ try { URL.revokeObjectURL(a.href); } catch(e){} }, 12000);
+          치우기();
+        });
+    }).catch(function(e){
+      console.warn("PDF", e);
+      인쇄로(e && e.message);
+    });
+  });
+}
+
+function aSecPdf(node, name, sub, key){
   if(!node) return;
   try { if(typeof shotToast === "function") shotToast("PDF 화면을 준비합니다 — 잠시만"); } catch(e){}
   const css = Array.prototype.map.call(document.querySelectorAll("style"), function(s){ return s.textContent; }).join("\n");
@@ -4223,14 +4343,13 @@ function aSecPdf(node, name, sub){
   const was = document.title;
   document.title = name;
   const go = function(){
-    /* 폭이 넘치면 (레이더·비교표) 그만큼 줄여 한 폭에 맞춘다 — 엑셀의 「한 페이지 너비에 맞추기」 */
-    try {
+    /* 폭이 넘치면 (레이더·비교표) 한 폭에 맞춰 줄인다 — 인쇄로 넘어갈 때만 쓴다 */
+    const 맞춤 = function(){
       const bd = fr.contentDocument.body;
-      const s = Math.min(1, 710 / (bd.scrollWidth || 710));
-      if(s < 0.995) bd.style.zoom = String(Math.floor(s * 1000) / 1000);
-    } catch(e){}
-    try { fr.contentWindow.focus(); fr.contentWindow.print(); }
-    catch(e){ alert("인쇄 화면을 열지 못했습니다 — " + e.message); }
+      const z = Math.min(1, 710 / (bd.scrollWidth || 710));
+      if(z < 0.995) bd.style.zoom = String(Math.floor(z * 1000) / 1000);
+    };
+    aPdfGo(fr, name, false, key, "", 맞춤);
     setTimeout(function(){ document.title = was; }, 2500);
   };
   /* 그림이 다 떠야 빈 자리로 찍히지 않는다 */
@@ -4251,6 +4370,7 @@ document.addEventListener("click", function(e){
   const b = e.target.closest("[data-aphpdf]");
   if(!b) return;
   e.stopPropagation(); e.preventDefault();
+  aPdfBtn(b);
   const ph = b.closest(".phase");
   const body = ph && ph.querySelector('[data-phgrp="' + b.dataset.aphpdf + '"]');
   if(!body) return;
@@ -4259,10 +4379,10 @@ document.addEventListener("click", function(e){
   if(b.dataset.aphpdf === "1"){               /* 방문일정은 보내 드린 양식 그대로 */
     try {
       const fb = visitFormBody(key);
-      if(fb) return aFormPdf(visitFormName(key), fb);
+      if(fb) return aFormPdf(visitFormName(key), fb, key);
     } catch(err){}
   }
-  aSecPdf(body, pdfSecName(key, t ? t.textContent : "단계"), pdfSecSub(key));
+  aSecPdf(body, pdfSecName(key, t ? t.textContent : "단계"), pdfSecSub(key), key);
 }, true);
 /* 점검시트 칸의 [PDF] */
 document.addEventListener("click", function(e){
@@ -4270,10 +4390,11 @@ document.addEventListener("click", function(e){
   const b = e.target.closest("[data-ashotpdf]");
   if(!b) return;
   e.stopPropagation(); e.preventDefault();
+  aPdfBtn(b);
   const wrap = b.closest(".shot-wrap");
   if(!wrap) return;
   const key = wrap.dataset.shotkey || "";
-  aSecPdf(wrap, pdfSecName(key, "제조품질관리의 확인서 점검시트"), pdfSecSub(key));
+  aSecPdf(wrap, pdfSecName(key, "제조품질관리의 확인서 점검시트"), pdfSecSub(key), key);
 }, true);
 
 /* 접었다 펴는 서류 칸 — 제목을 누르면 본문이 접힌다.
@@ -4489,9 +4610,9 @@ function aFormSegHTML(key){
       + '<b>' + s + '</b><i>' + (x === "v1" ? "38항목" : "44항목") + '</i></button>';
   };
   return '<span class="aform">'
-    + '<i class="aform-l">평가표</i>'
-    + b("v1", "구 기준", "제조업자의 제조·품질관리 확인서 점검 Sheet — 8구분 38항목")
-    + b("v2", "신 기준", "2026-11 개정 평가표 — 7영역 44항목")
+    + '<i class="aform-l">쓸 점검시트</i>'
+    + b("v1", "(구) 확인서 점검시트", "제조업자의 제조·품질관리 확인서 점검 Sheet — 8구분 38항목")
+    + b("v2", "(신) 확인서 점검시트", "2026-11 개정 평가표 — 7영역 44항목")
     + '<i class="aform-n">' + (고름 ? "직접 고름" : (v === "v2" ? "2026-11 이후 자동" : "자동")) + '</i>'
     + '</span>';
 }
@@ -4660,9 +4781,9 @@ function aEvalHTML(key){
     +   '<span class="aev-tn">매긴 항목 <i data-aevtn>' + r.done + '</i> / ' + items.length + '</span>'
     + '</button>'
     + '<div class="aev-body" hidden>'
+    + '<div class="aev-formbar">' + aFormSegHTML(key) + '</div>'
     + '<div class="aev-hd">'
     +   '<b>올리브 현장평가 입력</b>'
-    +   aFormSegHTML(key)
     +   (formVer(key) === "v2"
           ? '<span class="aev-borrow v2">2026-11 개정 평가표 · 7영역 44항목</span>'
           : (aFrames[key] ? '<span class="aev-borrow">자가점검 시트가 없어 표준 항목표를 빌려 씁니다</span>' : ''))
@@ -7871,7 +7992,7 @@ function visitFormBody(key){
     + '<div class="ar-foot">※ ' + t(v.note || "상황에 따라 인원 및 일정 변경 될 수 있음.") + '</div>'
     + '</div>';
 }
-function aFormPdf(name, body){
+function aFormPdf(name, body, key){
   const html = '<!doctype html><html lang="ko"><head><meta charset="utf-8" />'
     + '<title>' + esc(name) + '</title>' + visitFormCss() + '</head><body>' + body + '</body></html>';
   const gone = document.getElementById("a-form-pdf");
@@ -7886,10 +8007,9 @@ function aFormPdf(name, body){
   const was = document.title;
   document.title = name;
   setTimeout(function(){
-    try { fr.contentWindow.focus(); fr.contentWindow.print(); }
-    catch(e){ alert("인쇄 화면을 열지 못했습니다 — " + e.message); }
+    aPdfGo(fr, name, false, key);
     setTimeout(function(){ document.title = was; }, 2500);
-  }, 350);
+  }, 250);
 }
 const VP_IC = {
   date: '<path d="M4 6.5h12M6.5 3.5v2M13.5 3.5v2"/><rect x="3" y="5" width="14" height="12" rx="2.2"/><path d="M7 10h2M11 10h2M7 13.5h2"/>',
@@ -9446,16 +9566,15 @@ function aPdfOpen(key, sec){
   const was = document.title;
   document.title = name;
   setTimeout(function(){
-    /* 넘치면 줄인다 — 엑셀의 「한 페이지에 맞추기」 와 같은 몫 */
-    try {
+    /* 넘치면 줄인다 — 인쇄로 넘어갈 때만 (html2canvas 는 zoom 을 제대로 못 그린다) */
+    const 맞춤 = function(){
       const b = fr.contentDocument.body;
-      const s = Math.min(1, ph / (b.scrollHeight || ph), pw / (b.scrollWidth || pw));
-      if(s < 0.995) b.style.zoom = String(Math.floor(s * 1000) / 1000);
-    } catch(e){}
-    try { fr.contentWindow.focus(); fr.contentWindow.print(); }
-    catch(e){ alert("인쇄 화면을 열지 못했습니다 — " + e.message); }
+      const z = Math.min(1, ph / (b.scrollHeight || ph), pw / (b.scrollWidth || pw));
+      if(z < 0.995) b.style.zoom = String(Math.floor(z * 1000) / 1000);
+    };
+    aPdfGo(fr, name, land, key, "", 맞춤);
     setTimeout(function(){ document.title = was; }, 2500);
-  }, 550);
+  }, 450);
 }
 document.addEventListener("click", function(e){
   const b = e.target.closest && e.target.closest("[data-apdf]");
@@ -9463,6 +9582,7 @@ document.addEventListener("click", function(e){
   const wrap = b.closest("[data-adockey]") || b.closest("[data-aevkey]");
   const key = b.dataset.axlkey || (wrap && (wrap.dataset.adockey || wrap.dataset.aevkey));
   if(!key) return;
+  aPdfBtn(b);
   aPdfOpen(key, b.dataset.apdf);
 });
 
@@ -14267,9 +14387,9 @@ function arPdfShow(name, body){
   const was = document.title;
   document.title = name;
   setTimeout(function(){
-    try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch(e){}
+    aPdfGo(fr, name, false, "", String((d && d.year) || "") );
     setTimeout(function(){ document.title = was; }, 900);
-  }, 350);
+  }, 250);
 }
 
 /* 등록한 감사를 목록에 얹는다 */
@@ -14335,6 +14455,18 @@ showPage("audit");
   .aform-b.on i{ color:rgba(255,255,255,.78); }
   .aform-n{ font-size:11px; font-style:normal; color:#9a988f; }
   .aev-borrow.v2{ background:#eaf2fb; border-color:#bcd4ee; color:#1b4f8e; }
+
+  /* 2026-12-07 — 어느 점검시트로 볼지 맨 위에 붙여 둔다 (스크롤해도 따라온다) */
+  .aev-formbar{
+    position:sticky; top:0; z-index:6; margin:-2px -2px 10px; padding:9px 12px;
+    background:linear-gradient(#fbfbf8,#f3f3ee); border:1px solid #e3e2da;
+    border-radius:12px; box-shadow:0 1px 0 rgba(0,0,0,.03);
+  }
+  .aev-formbar .aform{ flex-wrap:wrap; gap:8px; margin-left:0; }
+  .aev-formbar .aform-l{ font-size:12px; color:#52514e; }
+  .aev-formbar .aform-b{ padding:6px 14px 7px; border-radius:10px; }
+  .aev-formbar .aform-b b{ font-size:12.5px; }
+  .aev-formbar .aform-b + .aform-b{ margin-left:0; }
 </style>
 
 <!-- ===== 클레임 대시보드 꼴로 다시 짠 겉모습 (2026-12-01) ===== -->
