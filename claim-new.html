@@ -86,7 +86,9 @@ const P = {
   crown:  'M3 6l4 4 5-7 5 7 4-4v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
   clock:  'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 6v6l4 2',
   alert:  'm21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3ZM12 9v4M12 17h.01',
-  ext:    'M15 3h6v6M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5'
+  ext:    'M15 3h6v6M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5',
+  wide:   'M9 3H3v6M3 3l7 7M15 21h6v-6M21 21l-7-7',
+  narrow: 'M3 9h6V3M10 10 3 3M21 15h-6v6M14 14l7 7'
 };
 const 크기글 = (n) => !n ? '' : (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB'
                                 : Math.max(1, Math.round(n / 1024)) + 'KB');
@@ -273,12 +275,12 @@ function Kpi({ icon, tint, chip, label, top, unit='건', onPick }) {
 function Thumbs({ list, onBig }) {
   if (!list || !list.length) return null;
   return (
-    <div className="grid grid-cols-3 gap-1.5">
+    <div className="flex flex-wrap gap-2">
       {list.map((p, i) => (
-        <button key={i} type="button" onClick={()=>onBig(p)} title={p.c}
-          className="group relative overflow-hidden rounded-lg border border-ink-200 bg-ink-50 transition hover:border-brand-500">
-          <img src={p.d} alt={p.c} loading="lazy" className="block aspect-square w-full object-cover" />
-          <span className="absolute inset-x-0 bottom-0 truncate bg-ink-900/55 px-1.5 py-0.5 text-[10px] text-white opacity-0 transition group-hover:opacity-100">{p.c}</span>
+        <button key={i} type="button" onClick={()=>onBig(p)} title={p.c + ' — 누르면 크게 봅니다'}
+          className="group relative h-[150px] w-[150px] shrink-0 overflow-hidden rounded-xl border border-ink-200 bg-ink-50 transition hover:border-brand-500 hover:shadow-card">
+          <img src={p.d} alt={p.c} loading="lazy" className="block h-full w-full object-cover" />
+          <span className="absolute inset-x-0 bottom-0 truncate bg-ink-900/60 px-1.5 py-1 text-[10.5px] text-white opacity-0 transition group-hover:opacity-100">{p.c}</span>
         </button>
       ))}
     </div>
@@ -321,17 +323,17 @@ function FileCard({ f, open, onOpen }) {
   };
   return (
     <div className="overflow-hidden rounded-xl border border-ink-200 bg-white">
-      <div className="flex items-center gap-2 px-2.5 py-2">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-rose-50 text-rose-600">
-          <Ic p={P.note} cls="w-4 h-4" />
+      <div className="flex items-center gap-2.5 px-3.5 py-2.5">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rose-50 text-rose-600">
+          <Ic p={P.note} cls="w-[18px] h-[18px]" />
         </span>
         <button type="button" onClick={쪽있나 ? onOpen : (f.u ? ()=>window.open(f.u, '_blank', 'noopener') : onOpen)}
           className="min-w-0 flex-1 text-left">
           <div className="flex items-center gap-1.5">
             <span className="shrink-0 rounded bg-ink-100 px-1 py-px text-[10px] font-bold text-ink-500">{f.label}</span>
-            <span className="truncate text-[12px] font-bold" title={f.name}>{f.name}</span>
+            <span className="truncate text-[13px] font-bold" title={f.name}>{f.name}</span>
           </div>
-          <div className="truncate text-[10.5px] text-ink-400">
+          <div className="truncate text-[11.5px] text-ink-400">
             {쪽있나 ? f.n + '쪽' : (f.u ? '원본 파일' : (f.why || '쪽 없음'))}
             {f.sz ? ' · ' + 크기글(f.sz) : ''}{f.at ? ' · ' + f.at : ''}{f.text ? ' · 원문 있음' : ''}
             {' · '}{쪽있나 ? '눌러서 미리보기' : (f.u ? '눌러서 새 창에서 열기' : '미리보기 없음')}
@@ -404,6 +406,7 @@ function Detail({ c, onClose, onSave, late }) {
   const [draft, setDraft] = useState(null);
   const [big, setBig]   = useState(null);
   const [열린, set열린] = useState(-1);
+  const [넓게, set넓게] = useState(false);          /* 칸을 열어 둔 동안 그대로 간다 */
   useEffect(() => { setEdit(false); setDraft(null); setBig(null); set열린(-1); }, [c && c.k]);
   useEffect(() => {
     const h = e => { if (e.key === 'Escape') { if (big) setBig(null); else onClose(); } };
@@ -423,24 +426,24 @@ function Detail({ c, onClose, onSave, late }) {
     { t:'제조사 접수', d:d.recv,  s:'제조사에 넘긴 날' },
     { t:'제조사 회신', d:d.reply, s:'제조사가 답을 준 날' }
   ];
-  const Row = ({ i, v, mono }) => (
-    <div className="flex gap-3 py-[7px]">
-      <div className="w-[76px] shrink-0 text-[12px] font-semibold text-ink-400">{i}</div>
-      <div className={'min-w-0 flex-1 text-[13px] leading-relaxed text-ink-800 ' + (mono?'font-mono':'')}>
+  const Row = ({ i, v, mono, 넓 }) => (
+    <div className={'flex gap-3 border-b border-ink-100 py-[9px] ' + (넓 ? 'sm:col-span-2' : '')}>
+      <div className="w-[108px] shrink-0 whitespace-nowrap text-[12px] font-semibold text-ink-400">{i}</div>
+      <div className={'min-w-0 flex-1 text-[13.5px] leading-relaxed text-ink-800 ' + (mono?'font-mono':'')}>
         {v || <span className="text-ink-300">—</span>}
       </div>
     </div>
   );
-  const Ed = ({ i, k, mono, ph, type }) => (
-    <div className="flex items-center gap-3 py-[5px]">
-      <div className="w-[76px] shrink-0 text-[12px] font-semibold text-ink-400">{i}</div>
+  const Ed = ({ i, k, mono, ph, type, 넓 }) => (
+    <div className={'flex items-center gap-3 border-b border-ink-100 py-[7px] ' + (넓 ? 'sm:col-span-2' : '')}>
+      <div className="w-[108px] shrink-0 whitespace-nowrap text-[12px] font-semibold text-ink-400">{i}</div>
       <input value={d[k] || ''} onChange={e=>고치기(k, e.target.value)} placeholder={ph || ''} type={type || 'text'}
         className={'min-w-0 flex-1 rounded-lg border border-ink-200 px-2 py-1 text-[13px] outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15 ' + (mono?'font-mono':'')} />
     </div>
   );
-  const Sel = ({ i, k, opts }) => (
-    <div className="flex items-center gap-3 py-[5px]">
-      <div className="w-[76px] shrink-0 text-[12px] font-semibold text-ink-400">{i}</div>
+  const Sel = ({ i, k, opts, 넓 }) => (
+    <div className={'flex items-center gap-3 border-b border-ink-100 py-[7px] ' + (넓 ? 'sm:col-span-2' : '')}>
+      <div className="w-[108px] shrink-0 whitespace-nowrap text-[12px] font-semibold text-ink-400">{i}</div>
       <select value={d[k] || ''} onChange={e=>고치기(k, e.target.value)}
         className="min-w-0 flex-1 rounded-lg border border-ink-200 bg-white px-2 py-1 text-[13px] outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15">
         {opts.map(o => <option key={o} value={o}>{o || '— 없음 —'}</option>)}
@@ -450,8 +453,10 @@ function Detail({ c, onClose, onSave, late }) {
   const 사진 = d.shots || [], 문서 = d.files || [];
 
   return (
-    <aside className="slide-in fixed right-0 top-0 z-40 flex h-full w-full max-w-[480px] flex-col border-l border-ink-200 bg-white shadow-pop">
-      <header className="flex items-start gap-2 border-b border-ink-100 px-5 py-4">
+    <aside style={{ width: 넓게 ? 'min(1160px, 88vw)' : 'min(760px, 58vw)',
+                    minWidth: 'min(100vw, 680px)', maxWidth: '100vw' }}
+      className="slide-in fixed right-0 top-0 z-40 flex h-full flex-col border-l border-ink-200 bg-white shadow-pop">
+      <header className="flex items-start gap-2 border-b border-ink-100 px-6 pb-4 pt-6">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className={'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-bold ring-1 ' + ST[d.st].chip}>
@@ -467,6 +472,10 @@ function Detail({ c, onClose, onSave, late }) {
             : <h2 className="mt-2 text-[16.5px] font-extrabold leading-snug">{d.pr}</h2>}
           <p className="mt-1 text-[12.5px] text-ink-500">{d.co}{d.br && ' · ' + d.br}{d.cd && ' · ' + d.cd}</p>
         </div>
+        <button onClick={()=>set넓게(v=>!v)} title={넓게 ? '칸을 좁게 합니다' : '칸을 넓게 펼칩니다'}
+          className="flex shrink-0 items-center gap-1 rounded-lg border border-ink-200 px-2 py-1.5 text-[12px] font-bold text-ink-600 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700">
+          <Ic p={넓게 ? P.narrow : P.wide} cls="w-3.5 h-3.5" />{넓게 ? '좁게' : '넓게'}
+        </button>
         {!edit && (
           <button onClick={()=>{ setDraft({ ...c }); setEdit(true); }} title="이 건의 내용을 고칩니다"
             className="flex shrink-0 items-center gap-1 rounded-lg border border-ink-200 px-2 py-1.5 text-[12px] font-bold text-ink-600 transition hover:border-brand-500 hover:bg-brand-50 hover:text-brand-700">
@@ -478,24 +487,27 @@ function Detail({ c, onClose, onSave, late }) {
         </button>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
         <section>
           <h3 className="mb-2 text-[12px] font-extrabold tracking-wide text-ink-400">처리 이력</h3>
-          <ol className="relative ml-1 border-l-2 border-ink-100 pl-4">
+          <div className="grid grid-cols-3 gap-2">
             {step.map((s,i) => (
-              <li key={i} className="relative pb-3.5 last:pb-0">
-                <span className={'absolute -left-[22px] top-1 grid h-3.5 w-3.5 place-items-center rounded-full ring-2 ring-white ' + (s.d ? 'bg-brand-600' : 'bg-ink-200')} />
-                <div className="flex items-baseline gap-2">
-                  <b className={'text-[13px] font-bold ' + (s.d ? 'text-ink-900' : 'text-ink-300')}>{s.t}</b>
-                  {edit
-                    ? <input type="date" value={s.d || ''} onChange={e=>고치기(i===0?'cust':i===1?'recv':'reply', e.target.value)}
-                        className="rounded-lg border border-ink-200 px-1.5 py-0.5 font-mono text-[12px] outline-none focus:border-brand-500" />
-                    : <span className="font-mono text-[12.5px] text-ink-600">{s.d || '—'}</span>}
+              <div key={i} className={'relative rounded-xl border px-3.5 py-2.5 '
+                + (s.d ? 'border-brand-200 bg-brand-50/50' : 'border-ink-100 bg-ink-50/60')}>
+                {i < 2 && <span className="absolute -right-[11px] top-1/2 z-10 -translate-y-1/2 text-ink-300">
+                  <Ic p={P.right} cls="w-4 h-4" /></span>}
+                <div className="flex items-center gap-1.5">
+                  <span className={'h-2.5 w-2.5 shrink-0 rounded-full ' + (s.d ? 'bg-brand-600' : 'bg-ink-200')} />
+                  <b className={'whitespace-nowrap text-[12.5px] font-bold ' + (s.d ? 'text-ink-900' : 'text-ink-300')}>{s.t}</b>
                 </div>
-                <div className="text-[11.5px] text-ink-400">{s.s}</div>
-              </li>
+                {edit
+                  ? <input type="date" value={s.d || ''} onChange={e=>고치기(i===0?'cust':i===1?'recv':'reply', e.target.value)}
+                      className="mt-1.5 w-full rounded-lg border border-ink-200 bg-white px-1.5 py-1 font-mono text-[12px] outline-none focus:border-brand-500" />
+                  : <div className="mt-1 whitespace-nowrap font-mono text-[14px] font-semibold text-ink-800">{s.d || <span className="text-ink-300">—</span>}</div>}
+                <div className="mt-0.5 text-[11.5px] leading-snug text-ink-400">{s.s}</div>
+              </div>
             ))}
-          </ol>
+          </div>
           {!edit && 늦 && (
             <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-[12px] font-semibold text-rose-700">
               제조사에 넘긴 지 {d.late}일째 · 회신 대기 중
@@ -503,12 +515,12 @@ function Detail({ c, onClose, onSave, late }) {
           )}
         </section>
 
-        <section className="mt-5 rounded-xl bg-ink-50 px-4 py-3">
+        <section className="mt-5 rounded-2xl bg-ink-50 px-5 py-4">
           <h3 className="mb-1 text-[12px] font-extrabold tracking-wide text-ink-400">클레임 내용</h3>
           {edit
             ? <textarea value={d.full || d.cl || ''} onChange={e=>고치기('full', e.target.value)} rows={6}
                 className="w-full resize-y rounded-lg border border-ink-200 bg-white px-2 py-1.5 text-[13px] leading-relaxed outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15" />
-            : <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-800">{d.full || d.cl || <span className="text-ink-300">내용 미기재</span>}</p>}
+            : <p className="whitespace-pre-wrap text-[14px] leading-[1.75] text-ink-800">{d.full || d.cl || <span className="text-ink-300">내용 미기재</span>}</p>}
         </section>
 
         <section className="mt-5">
@@ -521,12 +533,12 @@ function Detail({ c, onClose, onSave, late }) {
                 placeholder={'1.불량 현상\n2.발생 원인\n3.임시 대책\n4.재발방지 대책'}
                 className="w-full resize-y rounded-lg border border-ink-200 bg-white px-2.5 py-2 text-[12.5px] leading-relaxed outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15" />
             : (d.proc
-                ? <p className="max-h-[26rem] overflow-y-auto whitespace-pre-wrap rounded-xl border border-sky-100 bg-sky-50/60 px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-800">{d.proc}</p>
+                ? <p className="max-h-[34rem] overflow-y-auto whitespace-pre-wrap rounded-2xl border border-sky-100 bg-sky-50/60 px-5 py-4 text-[13.5px] leading-[1.8] text-ink-800">{d.proc}</p>
                 : <p className="rounded-xl border border-dashed border-ink-200 px-3 py-3 text-center text-[12px] text-ink-400">ERP에 적힌 처리내용이 없습니다.</p>)}
           {!edit && (d.cause || d.action) && (
             <div className="mt-1.5 space-y-1.5">
-              {d.cause && <p className="whitespace-pre-wrap rounded-xl bg-amber-50/70 px-3 py-2 text-[12.5px] leading-relaxed text-amber-900">{d.cause}</p>}
-              {d.action && <p className="mt-0 whitespace-pre-wrap rounded-xl bg-emerald-50/70 px-3 py-2 text-[12.5px] leading-relaxed text-emerald-900">{d.action}</p>}
+              {d.cause && <p className="whitespace-pre-wrap rounded-2xl bg-amber-50/70 px-5 py-3.5 text-[13.5px] leading-[1.8] text-amber-900">{d.cause}</p>}
+              {d.action && <p className="mt-0 whitespace-pre-wrap rounded-2xl bg-emerald-50/70 px-5 py-3.5 text-[13.5px] leading-[1.8] text-emerald-900">{d.action}</p>}
             </div>
           )}
         </section>
@@ -534,14 +546,14 @@ function Detail({ c, onClose, onSave, late }) {
         <section className="mt-5">
           <h3 className="mb-1 text-[12px] font-extrabold tracking-wide text-ink-400">접수 정보</h3>
           {edit ? (
-            <div className="divide-y divide-ink-100">
+            <div className="grid grid-cols-1 gap-x-7 sm:grid-cols-2">
               <Row i="클레임 번호" v={d.no} mono />
               <Sel i="처리 상태" k="st" opts={['접수','진행','완료','미기록']} />
               <Sel i="ERP 진행" k="prog" opts={['','진행중','회수중','완료']} />
               <Ed  i="클레임 유형" k="ty" ph="예) 내용물청결/이물" />
               <Sel i="구분" k="kind" opts={['사후','사전','']} />
-              <div className="flex items-center gap-3 py-[5px]">
-                <div className="w-[76px] shrink-0 text-[12px] font-semibold text-ink-400">귀책</div>
+              <div className="flex items-center gap-3 border-b border-ink-100 py-[7px] sm:col-span-2">
+                <div className="w-[108px] shrink-0 whitespace-nowrap text-[12px] font-semibold text-ink-400">제조사 귀책</div>
                 <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] text-ink-700">
                   <input type="checkbox" checked={!!d.fault} onChange={e=>고치기('fault', e.target.checked)}
                     className="h-4 w-4 accent-orange-500" />
@@ -554,20 +566,20 @@ function Detail({ c, onClose, onSave, late }) {
               <Ed  i="등록 부서" k="rdept" />
               <Ed  i="등록자" k="remp" />
               <Ed  i="처리자" k="pemp" />
-              <Ed  i="비고" k="memo" />
+              <Ed  i="비고" k="memo" 넓 />
             </div>
           ) : (
-            <div className="divide-y divide-ink-100">
+            <div className="grid grid-cols-1 gap-x-7 sm:grid-cols-2">
               <Row i="클레임 번호" v={d.no} mono />
               <Row i="ERP 진행" v={d.prog} />
               <Row i="클레임 유형" v={[d.mid, d.ty].filter(Boolean).join(' · ')} />
               <Row i="구분" v={d.kind ? d.kind + (d.kind==='사전' ? ' (출고 전 발견)' : ' (시장 발생)') : ''} />
-              <Row i="귀책" v={d.fault ? '제조사 귀책' : '해당 없음'} />
+              <Row i="제조사 귀책" v={d.fault ? '제조사 귀책으로 가려진 건' : '해당 없음'} />
               <Row i="품목" v={d.cat} />
-              <Row i="LOT / 사용기한" v={[d.lot, d.exp].filter(Boolean).join('  /  ')} mono />
+              <Row i="LOT / 사용기한" v={[d.lot, d.exp].filter(Boolean).join('  /  ')} mono 넓 />
               <Row i="등록 부서" v={d.rdept} />
               <Row i="담당자" v={[d.remp && '등록 ' + d.remp, d.pemp && '처리 ' + d.pemp].filter(Boolean).join('  ·  ')} />
-              <Row i="비고" v={d.memo} />
+              <Row i="비고" v={d.memo} 넓 />
             </div>
           )}
         </section>
@@ -636,14 +648,14 @@ function Detail({ c, onClose, onSave, late }) {
       </div>
 
       {edit ? (
-        <footer className="flex items-center gap-2 border-t border-ink-100 bg-ink-50/60 px-5 py-3">
+        <footer className="flex items-center gap-2 border-t border-ink-100 bg-ink-50/60 px-6 py-3.5">
           <button onClick={()=>{ onSave(c.k, draft || {}); setDraft(null); setEdit(false); }}
             className="flex-1 rounded-xl bg-brand-600 py-2 text-[13px] font-bold text-white transition hover:bg-brand-700">저장</button>
           <button onClick={()=>{ setDraft(null); setEdit(false); }}
             className="rounded-xl border border-ink-200 bg-white px-4 py-2 text-[13px] font-bold text-ink-600 transition hover:bg-ink-50">취소</button>
         </footer>
       ) : (
-        <footer className="border-t border-ink-100 px-5 py-3 text-[11.5px] text-ink-400">
+        <footer className="border-t border-ink-100 px-6 py-3 text-[11.5px] text-ink-400">
           처리내용과 첨부(사진 · 대책서)는 ERP 「부적합처리방안등록」에 적히고 붙어 있는 것을 그대로 가져왔습니다.
         </footer>
       )}
@@ -675,7 +687,7 @@ function App() {
   const [to, setTo]     = useState('');
   const [기간열림, set기간] = useState(false);
   const [돌림, set돌림] = useState(false);
-  const [갱신, set갱신] = useState('2026-12-07 15:15');
+  const [갱신, set갱신] = useState('2026-12-07 15:30');
 
   /* 목록 쪽 거르개 */
   const [q, setQ]       = useState('');
