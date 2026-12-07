@@ -540,6 +540,14 @@ function Detail({ c, onClose, onSave, late }) {
               <Sel i="ERP 진행" k="prog" opts={['','진행중','회수중','완료']} />
               <Ed  i="클레임 유형" k="ty" ph="예) 내용물청결/이물" />
               <Sel i="구분" k="kind" opts={['사후','사전','']} />
+              <div className="flex items-center gap-3 py-[5px]">
+                <div className="w-[76px] shrink-0 text-[12px] font-semibold text-ink-400">귀책</div>
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-[13px] text-ink-700">
+                  <input type="checkbox" checked={!!d.fault} onChange={e=>고치기('fault', e.target.checked)}
+                    className="h-4 w-4 accent-orange-500" />
+                  제조사 귀책 — 따져 보니 만든 쪽 잘못
+                </label>
+              </div>
               <Sel i="품목" k="cat" opts={['화장품','전자기기','생활용품','식품','의료기기','기타']} />
               <Ed  i="LOT" k="lot" mono />
               <Ed  i="사용기한" k="exp" mono type="date" />
@@ -554,6 +562,7 @@ function Detail({ c, onClose, onSave, late }) {
               <Row i="ERP 진행" v={d.prog} />
               <Row i="클레임 유형" v={[d.mid, d.ty].filter(Boolean).join(' · ')} />
               <Row i="구분" v={d.kind ? d.kind + (d.kind==='사전' ? ' (출고 전 발견)' : ' (시장 발생)') : ''} />
+              <Row i="귀책" v={d.fault ? '제조사 귀책' : '해당 없음'} />
               <Row i="품목" v={d.cat} />
               <Row i="LOT / 사용기한" v={[d.lot, d.exp].filter(Boolean).join('  /  ')} mono />
               <Row i="등록 부서" v={d.rdept} />
@@ -666,7 +675,7 @@ function App() {
   const [to, setTo]     = useState('');
   const [기간열림, set기간] = useState(false);
   const [돌림, set돌림] = useState(false);
-  const [갱신, set갱신] = useState('2026-12-07 14:41');
+  const [갱신, set갱신] = useState('2026-12-07 15:15');
 
   /* 목록 쪽 거르개 */
   const [q, setQ]       = useState('');
@@ -677,6 +686,8 @@ function App() {
   const [co, setCo]     = useState('all');
   const [emp, setEmp]   = useState('all');
   const [kind, setKind] = useState('all');
+  const [br, setBr]     = useState('all');
+  const [귀책, set귀책] = useState('all');
   const [늦만, set늦만] = useState(false);
   const [page번, setPage번] = useState(1);
 
@@ -707,14 +718,16 @@ function App() {
       if (ty !== 'all' && (c.ty || c.mid) !== ty) return false;
       if (pr !== 'all' && (c.pr || c.cd) !== pr) return false;
       if (co !== 'all' && c.co !== co) return false;
+      if (br !== 'all' && c.br !== br) return false;
+      if (귀책 !== 'all' && (c.fault ? 'y' : 'n') !== 귀책) return false;
       if (kind !== 'all' && c.kind !== kind) return false;
       if (emp !== 'all' && c.remp !== emp && c.pemp !== emp) return false;
       if (k && !(c.co + c.br + c.pr + c.cl + c.no + c.cd + c.full).toLowerCase().includes(k)) return false;
       return true;
     });
-  }, [바탕, q, st, mid, ty, pr, co, emp, kind, 늦만, lateDays]);
+  }, [바탕, q, st, mid, ty, pr, co, br, 귀책, emp, kind, 늦만, lateDays]);
 
-  useEffect(() => { setPage번(1); }, [q, st, mid, ty, pr, co, emp, kind, 늦만, cat, from, to]);
+  useEffect(() => { setPage번(1); }, [q, st, mid, ty, pr, co, br, 귀책, emp, kind, 늦만, cat, from, to]);
 
   /* 셈 */
   const 줄 = (rows, f, lim) => {
@@ -762,13 +775,14 @@ function App() {
     : '전체 기간';
 
   const 바탕열기 = (k, v) => { if (k === 'co') setCo(v); if (k === 'ty') setTy(v); if (k === 'pr') setPr(v); if (k === 'st') setSt(v); setPage('list'); };
-  const 초기화 = () => { setQ(''); setSt('all'); setMid('all'); setTy('all'); setPr('all'); setCo('all'); setEmp('all'); setKind('all'); set늦만(false); };
-  const 비었나 = !q && st==='all' && mid==='all' && ty==='all' && pr==='all' && co==='all' && emp==='all' && kind==='all' && !늦만;
+  const 초기화 = () => { setQ(''); setSt('all'); setMid('all'); setTy('all'); setPr('all'); setCo('all'); setBr('all'); set귀책('all'); setEmp('all'); setKind('all'); set늦만(false); };
+  const 비었나 = !q && st==='all' && mid==='all' && ty==='all' && pr==='all' && co==='all' && br==='all' && 귀책==='all' && emp==='all' && kind==='all' && !늦만;
 
   const opts = useMemo(() => {
     const u = f => [...new Set(DATA.map(f).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));
     return {
       co:  [{v:'all',t:'전체 제조사'}, ...u(c=>c.co).map(v=>({v,t:v}))],
+      br:  [{v:'all',t:'전체 브랜드'}, ...u(c=>c.br).map(v=>({v,t:v}))],
       mid: [{v:'all',t:'전체 유형'}, ...u(c=>c.mid).map(v=>({v,t:v}))],
       emp: [{v:'all',t:'전체 담당자'}, ...[...new Set(DATA.flatMap(c=>[c.remp,c.pemp]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko')).map(v=>({v,t:v}))]
     };
@@ -799,15 +813,27 @@ function App() {
     </label>
   );
 
+  /* 걸린 조건 딱지 — × 를 누르면 그 조건만 빠진다 */
+  const FChip = ({ t, onX, tone }) => (
+    <b className={'inline-flex max-w-[260px] items-center gap-1 rounded px-1.5 py-0.5 font-semibold '
+      + (tone || 'bg-ink-100 text-ink-700')}>
+      <span className="truncate">{t}</span>
+      {onX && <button type="button" onClick={onX} title="이 조건 빼기"
+        className="-mr-0.5 grid h-3.5 w-3.5 shrink-0 place-items-center rounded-full opacity-60 transition hover:bg-white/70 hover:opacity-100">
+        <Ic p={P.x} cls="w-2.5 h-2.5" /></button>}
+    </b>
+  );
+
   /* ── 표 한 벌 (목록 · 최근 접수) ── */
   const Table = ({ rows, 간단 }) => (
     <div className="overflow-x-auto">
-      <table className={'w-full border-collapse text-left ' + (간단 ? 'min-w-[640px]' : 'min-w-[920px]')}>
+      <table className={'w-full border-collapse text-left ' + (간단 ? 'min-w-[720px]' : 'min-w-[1000px]')}>
         <thead>
           <tr className="text-[12px] font-bold text-ink-400">
             <th className="w-[104px] px-3 pb-2 font-bold">접수일</th>
             <th className="w-[124px] px-3 pb-2 font-bold">클레임 번호</th>
-            <th className="w-[120px] px-3 pb-2 font-bold">제조사</th>
+            <th className="w-[106px] px-3 pb-2 font-bold">브랜드</th>
+            <th className="w-[132px] px-3 pb-2 font-bold">제조사</th>
             <th className="w-[146px] px-3 pb-2 font-bold">클레임 유형</th>
             <th className="px-3 pb-2 font-bold">제품명</th>
             <th className="w-[112px] px-3 pb-2 font-bold">처리 상태</th>
@@ -828,9 +854,17 @@ function App() {
                   <span className="font-mono text-[12px] text-ink-600">{c.no || '—'}</span>
                   {c.kind && <span className={'ml-1.5 rounded px-1 py-px text-[10.5px] font-bold ' + (c.kind==='사전'?'bg-indigo-50 text-indigo-600':'bg-amber-50 text-amber-700')}>{c.kind}</span>}
                 </td>
+                <td className="whitespace-nowrap px-3 py-2.5">
+                  {c.br
+                    ? <span className="inline-block max-w-[98px] truncate rounded-md bg-ink-100 px-1.5 py-0.5 align-middle text-[11.5px] font-bold text-ink-600" title={c.br}>{c.br}</span>
+                    : <span className="text-ink-300">—</span>}
+                </td>
                 <td className="px-3 py-2.5">
-                  <div className="truncate text-[13px] font-bold">{c.co}</div>
-                  {c.br && <div className="truncate text-[11px] text-ink-400">{c.br}</div>}
+                  <div className="flex items-center gap-1">
+                    <span className="truncate text-[13px] font-bold" title={c.co}>{c.co}</span>
+                    {c.fault && <span title="따져 보니 만든 쪽 잘못으로 가려진 건"
+                      className="shrink-0 whitespace-nowrap rounded bg-orange-50 px-1 py-px text-[10px] font-bold text-orange-700 ring-1 ring-orange-200">귀책</span>}
+                  </div>
                 </td>
                 <td className="px-3 py-2.5">
                   <span className="flex items-center gap-1.5">
@@ -838,7 +872,7 @@ function App() {
                     <span className="truncate text-[12.5px] text-ink-700">{c.ty || c.mid || '미분류'}</span>
                   </span>
                 </td>
-                <td className="px-3 py-2.5">
+                <td className="max-w-0 px-3 py-2.5">
                   <div className="truncate text-[13px] text-ink-900" title={c.pr}>{c.pr}</div>
                   {!간단 && <div className="truncate text-[11px] text-ink-400">{c.cd && <span className="font-mono">{c.cd} · </span>}{c.cl}</div>}
                 </td>
@@ -855,7 +889,7 @@ function App() {
               </tr>
             );
           })}
-          {!rows.length && <tr><td colSpan={간단?7:8} className="px-3 py-14 text-center text-[13.5px] text-ink-400">조건에 맞는 클레임이 없습니다.</td></tr>}
+          {!rows.length && <tr><td colSpan={간단?8:9} className="px-3 py-14 text-center text-[13.5px] text-ink-400">조건에 맞는 클레임이 없습니다.</td></tr>}
         </tbody>
       </table>
     </div>
@@ -1047,20 +1081,23 @@ function App() {
           <div className="space-y-4">
             <Card>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[220px] flex-1">
+                <div className="relative min-w-[300px] flex-1">
                   <Ic p={P.search} cls="pointer-events-none absolute left-3 top-[16px] w-[17px] h-[17px] text-ink-400" />
                   <input value={q} onChange={e=>setQ(e.target.value)} type="search"
-                    placeholder="제조사 · 제품명 · 품번 · 클레임 내용 · 번호 검색"
+                    placeholder="브랜드 · 제조사 · 제품명 · 품번 · 클레임 내용 · 번호 검색"
                     className="h-[50px] w-full rounded-xl border border-ink-200 bg-white pl-10 pr-3 text-[14px] outline-none transition placeholder:text-ink-300 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/15" />
                 </div>
-                <Pick label="처리 상태" value={늦만 ? 'late' : st} w="w-[148px]"
+                <Pick label="처리 상태" value={늦만 ? 'late' : st} w="w-[132px]"
                   onChange={v => { if (v==='late') { set늦만(true); setSt('all'); } else { set늦만(false); setSt(v); } }}
                   options={[{v:'all',t:'전체'},{v:'접수',t:'접수 대기'},{v:'진행',t:'처리 중'},{v:'완료',t:'처리 완료'},{v:'미기록',t:'상태 미기록'},{v:'late',t:'회신 지연만'}]} />
-                <Pick label="클레임 유형" value={mid} onChange={setMid} options={opts.mid} w="w-[150px]" />
-                <Pick label="제조사" value={co} onChange={setCo} options={opts.co} w="w-[160px]" />
-                <Pick label="담당자" value={emp} onChange={setEmp} options={opts.emp} w="w-[134px]" />
-                <Pick label="구분" value={kind} onChange={setKind} w="w-[110px]"
+                <Pick label="클레임 유형" value={mid} onChange={setMid} options={opts.mid} w="w-[136px]" />
+                <Pick label="브랜드" value={br} onChange={setBr} options={opts.br} w="w-[140px]" />
+                <Pick label="제조사" value={co} onChange={setCo} options={opts.co} w="w-[144px]" />
+                <Pick label="담당자" value={emp} onChange={setEmp} options={opts.emp} w="w-[118px]" />
+                <Pick label="구분" value={kind} onChange={setKind} w="w-[98px]"
                   options={[{v:'all',t:'전체'},{v:'사후',t:'사후'},{v:'사전',t:'사전'}]} />
+                <Pick label="귀책" value={귀책} onChange={set귀책} w="w-[126px]"
+                  options={[{v:'all',t:'전체'},{v:'y',t:'제조사 귀책'},{v:'n',t:'귀책 아님'}]} />
                 <button onClick={초기화} disabled={비었나}
                   className="flex h-[50px] items-center gap-1.5 rounded-xl border border-ink-200 px-3 text-[13px] font-semibold text-ink-600 transition hover:border-ink-300 hover:bg-ink-50 disabled:opacity-40">
                   <Ic p={P.reset} cls="w-4 h-4" />초기화
@@ -1070,17 +1107,19 @@ function App() {
                 <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-500">
                   <Ic p={P.filter} cls="w-3.5 h-3.5 text-ink-300" />
                   {비었나 && cat==='all' && !from && !to ? <span>조건 없이 모두 봅니다</span> : <>
-                    {cat!=='all' && <b className="rounded bg-brand-50 px-1.5 py-0.5 font-semibold text-brand-700">{(CATTAB.find(x=>x.v===cat)||{}).t}</b>}
-                    {(from||to) && <b className="rounded bg-ink-100 px-1.5 py-0.5 font-mono font-semibold">{기간글}</b>}
-                    {늦만 && <b className="rounded bg-rose-50 px-1.5 py-0.5 font-semibold text-rose-700">회신 지연</b>}
-                    {!늦만 && st!=='all' && <b className="rounded bg-ink-100 px-1.5 py-0.5 font-semibold">{ST[st].t}</b>}
-                    {co!=='all' && <b className="rounded bg-ink-100 px-1.5 py-0.5 font-semibold">{co}</b>}
-                    {mid!=='all' && <b className="rounded bg-ink-100 px-1.5 py-0.5 font-semibold">{mid}</b>}
-                    {ty!=='all' && <b className="rounded bg-ink-100 px-1.5 py-0.5 font-semibold">유형 {ty}</b>}
-                    {pr!=='all' && <b className="max-w-[240px] truncate rounded bg-ink-100 px-1.5 py-0.5 font-semibold" title={pr}>제품 {pr}</b>}
-                    {emp!=='all' && <b className="rounded bg-ink-100 px-1.5 py-0.5 font-semibold">{emp}</b>}
-                    {kind!=='all' && <b className="rounded bg-ink-100 px-1.5 py-0.5 font-semibold">{kind}</b>}
-                    {q && <b className="rounded bg-ink-100 px-1.5 py-0.5 font-semibold">“{q}”</b>}
+                    {cat!=='all' && <FChip t={(CATTAB.find(x=>x.v===cat)||{}).t} tone="bg-brand-50 text-brand-700" onX={()=>setCat('all')} />}
+                    {(from||to) && <FChip t={기간글} onX={()=>{ setFrom(''); setTo(''); }} />}
+                    {늦만 && <FChip t="회신 지연" tone="bg-rose-50 text-rose-700" onX={()=>set늦만(false)} />}
+                    {!늦만 && st!=='all' && <FChip t={ST[st].t} onX={()=>setSt('all')} />}
+                    {br!=='all' && <FChip t={'브랜드: ' + br} tone="bg-violet-50 text-violet-700" onX={()=>setBr('all')} />}
+                    {co!=='all' && <FChip t={co} onX={()=>setCo('all')} />}
+                    {귀책!=='all' && <FChip t={귀책==='y' ? '제조사 귀책' : '귀책 아님'} tone="bg-orange-50 text-orange-700" onX={()=>set귀책('all')} />}
+                    {mid!=='all' && <FChip t={mid} onX={()=>setMid('all')} />}
+                    {ty!=='all' && <FChip t={'유형 ' + ty} onX={()=>setTy('all')} />}
+                    {pr!=='all' && <FChip t={'제품 ' + pr} onX={()=>setPr('all')} />}
+                    {emp!=='all' && <FChip t={emp} onX={()=>setEmp('all')} />}
+                    {kind!=='all' && <FChip t={kind} onX={()=>setKind('all')} />}
+                    {q && <FChip t={'“' + q + '”'} onX={()=>setQ('')} />}
                   </>}
                 </div>
                 <div className="shrink-0 font-mono text-[13px] text-ink-500">
