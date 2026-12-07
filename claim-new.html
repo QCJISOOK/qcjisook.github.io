@@ -472,7 +472,7 @@ function Drop({ icon, title, hint, accept, onFiles }) {
 }
 
 /* ── 상세 — 오른쪽에서 밀려 나오는 칸 ────────────────────── */
-function Detail({ c, onClose, onSave, late }) {
+function Detail({ c, onClose, onSave, late, 손댐 }) {
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState(null);
   const [big, setBig]   = useState(null);
@@ -482,11 +482,26 @@ function Detail({ c, onClose, onSave, late }) {
   const [완료일, set완료일] = useState('');
   const [완료메모, set완료메모] = useState('');
   useEffect(() => { setEdit(false); setDraft(null); setBig(null); set열린(-1); set완료창(false); }, [c && c.k]);
+  /* 지금 고치는 중인지 윗쪽에 알린다 — 서버에서 받아 온 것이 덮지 않게 (2026-12-07) */
   useEffect(() => {
-    const h = e => { if (e.key === 'Escape') { if (big) setBig(null); else onClose(); } };
+    if (손댐) 손댐.current = !!c && (edit || !!draft || 완료창);
+    return () => { if (손댐) 손댐.current = false; };
+  }, [c && c.k, edit, draft, 완료창]);
+  useEffect(() => {
+    const h = e => {
+      if (e.key !== 'Escape') return;
+      if (e.isComposing || e.keyCode === 229) return;        /* 한글 조합 중 Esc 는 글자 취소다 */
+      if (big) { setBig(null); return; }
+      const ae = document.activeElement;
+      if (ae && (/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) || ae.isContentEditable)) {
+        ae.blur(); return;                                   /* 적던 칸에서 먼저 빠져나온다 */
+      }
+      if (edit || draft) { if (!confirm('고치던 내용이 있습니다. 저장하지 않고 닫을까요?')) return; }
+      onClose();
+    };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
-  }, [onClose, big]);
+  }, [onClose, big, edit, draft]);
   if (!c) return null;
 
   const d = draft || c;
@@ -568,7 +583,7 @@ function Detail({ c, onClose, onSave, late }) {
             <Ic p={P.pen} cls="w-3.5 h-3.5" />수정하기
           </button>
         )}
-        <button onClick={onClose} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-50 hover:text-ink-800" title="닫기 (Esc)">
+        <button onClick={()=>{ if ((edit || draft) && !confirm('고치던 내용이 있습니다. 저장하지 않고 닫을까요?')) return; onClose(); }} className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-50 hover:text-ink-800" title="닫기 (Esc)">
           <Ic p={P.x} cls="w-[18px] h-[18px]" />
         </button>
       </header>
@@ -822,6 +837,8 @@ function App() {
   const [page번, setPage번] = useState(1);
 
   const [openK, setOpenK] = useState(null);
+  const 편집중 = useRef(false);       /* 상세에서 고치는 중 — 서버 것이 덮지 않게 */
+  const 배경눌림 = useRef(false);     /* 뒷배경에서 누르기가 시작됐나 */
   const [edits, setEdits] = useState(고침읽기);
   useEffect(() => {
     try { localStorage.setItem(고침방, JSON.stringify(edits)); } catch (e) {}
@@ -887,8 +904,12 @@ function App() {
     const iv = setInterval(() => {
       if (아직.current) return;
       if (올린것.current !== JSON.stringify(edits)) { setEdits(p => Object.assign({}, p)); return; }
+      /* 상세에서 고치는 중이면 받아 얹지 않는다 — 적던 것이 덮이지 않게 (2026-12-07).
+         고치기를 끝내면 다음 30초 차례에 받아 온다. 올리는 쪽은 그대로 돈다. */
+      if (편집중.current) return;
       srvPull().then(r => {
         setEdits(p => {
+          if (편집중.current) return p;                          /* 받아오는 사이에 고치기 시작했으면 그만둔다 */
           if (올린것.current !== JSON.stringify(p)) return p;    /* 내가 고치는 중이면 건드리지 않는다 */
           const q = Object.assign({}, p);
           let 달라짐 = 0;
@@ -1727,8 +1748,18 @@ function App() {
         )}
       </main>
 
-      {open && <div onClick={()=>setOpenK(null)} className="fade-in fixed inset-0 z-30 bg-ink-900/10" />}
-      <Detail c={open} onClose={()=>setOpenK(null)} onSave={저장하기} late={lateDays} />
+      {/* 뒷배경은 **누르기와 떼기가 모두 배경일 때만** 닫는다 (2026-12-07).
+          상세 안에서 글자를 끌어 고르다 배경에서 손을 떼도 닫히지 않는다. */}
+      {open && <div
+        onMouseDown={e=>{ 배경눌림.current = (e.target === e.currentTarget); }}
+        onMouseUp={e=>{
+          const 였 = 배경눌림.current; 배경눌림.current = false;
+          if (!였 || e.target !== e.currentTarget) return;
+          if (편집중.current && !confirm('고치던 내용이 있습니다. 저장하지 않고 닫을까요?')) return;
+          setOpenK(null);
+        }}
+        className="fade-in fixed inset-0 z-30 bg-ink-900/10" />}
+      <Detail c={open} onClose={()=>setOpenK(null)} onSave={저장하기} late={lateDays} 손댐={편집중} />
     </div>
   );
 }
