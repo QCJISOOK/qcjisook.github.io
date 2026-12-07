@@ -10717,10 +10717,12 @@ function aDrawPend(key){
   const body = document.getElementById("adraw-body");
   if(!body || !_draw || !_draw.card || _draw.card.dataset.key !== key) return;
   if(body.querySelector(".adraw-pend")) return;
+  _draw.card.dataset.pend = "1";          /* 닫았다 다시 열 때 그때 얹는다 */
   const bar = el('<button type="button" class="adraw-pend">'
     + '<b>새 변경사항이 있습니다</b><span>다른 사람이 적은 내용이 들어왔습니다 — 눌러서 반영</span></button>');
   bar.addEventListener("click", function(){
     bar.remove();
+    if(_draw && _draw.card) delete _draw.card.dataset.pend;
     try { aRefresh(key); } catch(e){}
   });
   body.insertBefore(bar, body.firstChild);
@@ -10758,6 +10760,8 @@ function aDrawOpen(card, d){
   holder.appendChild(card);
   card.classList.add("in-draw");
   _draw = { card: card, ph: ph };
+  /* 닫혀 있는 동안 밀어 둔 새 내용이 있으면 지금 얹는다 */
+  if(card.dataset.pend){ delete card.dataset.pend; try { aRefresh(key); } catch(e){} }
   aDrawTab("1");                                             /* 열 때는 1단계부터 */
   w.hidden = false;
   document.body.classList.add("adraw-on");
