@@ -3025,6 +3025,7 @@
         </div>
       </div>
       <label class="v2field"><span class="v2f-l">제조사</span><select id="gf-company"><option value="all">전체</option></select></label>
+      <button class="v2btn" id="ae-open" type="button" title="등록된 AUDIT 을 고르고 고칩니다">AUDIT 수정</button>
       <button class="v2btn pri ar-open" id="ar-open" type="button">＋ 제조업체 AUDIT 등록</button>
       <button class="v2btn" id="v2-refresh" type="button" title="필터를 다시 적용해 화면을 새로 그립니다"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6"/><path d="M15 3v3h-3"/></svg>새로고침</button>
     </div>
@@ -3450,6 +3451,7 @@ function renderAuditYearChart(){
             title="${esc(d.company)} · ${y} ${esc(d.quarter)} · 실사일 ${esc(String(d.date))} — 클릭 시 상세">
             <span class="co">${esc(coName(d.company))}</span>
             <span class="dt${p.approx||p.unknown?' ap':''}">${esc(d.quarter.replace(/\(.*\)/,"").trim())} · ${esc(p.txt)}${p.approx?'<sup>추정</sup>':''}</span>
+            <span class="yr-edit" data-aedit="${esc(auditKey(d))}" role="button" title="이 건 고치기">\u270e</span>
           </button>`;
         }).join("")}
       </div>
@@ -7197,6 +7199,263 @@ function cxPickListHTML(){
 }
 
 
+
+/* ══ AUDIT 고치기 · 지우기 (2026-12-07) ══════════════════════════════
+   고친 값은 aNote[열쇠].aedit 에 남는다 — 「함께 적기」와 「기록 내보내기」에 그대로 실린다.
+   원본 자료(파일에 박힌 감사)도 덮어쓰기로 고치고 숨길 수 있다.
+   제조사·연도·분기는 **자료의 열쇠**라 원본 건에서는 잠가 둔다
+   (바꾸면 적어 둔 메모·현장평가·첨부·사진이 모두 끊긴다).
+   등록한 건은 「자세히 고치기」로 등록 창을 열어 열쇠까지 바꿀 수 있다. */
+const AEDIT = "aedit";
+function aEditBag(key){ return aNoteBag(key, AEDIT); }
+function aEditIsReg(key){
+  const b = (aNote[key] || {}).reg;
+  return !!(b && b.base && b.base !== "{}");
+}
+/* 고친 값을 자료에 입힌다 — 숨긴 건은 뺀다 */
+function applyAuditEdits(){
+  let 숨김 = 0;
+  for(let i = auditData.length - 1; i >= 0; i--){
+    const d = auditData[i];
+    const b = (aNote[auditKey(d)] || {})[AEDIT];
+    if(!b) continue;
+    if(String(b.del) === "1"){ auditData.splice(i, 1); 숨김++; continue; }
+    if(b.date) d.date = b.date + (String(b.yj) === "1" ? "(예정)" : "");
+    if(b.status) d.finalOutput = b.status;
+    if(b.note) d.note = b.note;
+  }
+  return 숨김;
+}
+window.__aeHidden = function(){ try{ return aEditHidden(); }catch(e){ return []; } };
+function aEditHidden(){
+  return Object.keys(aNote || {}).filter(function(k){
+    const b = (aNote[k] || {})[AEDIT];
+    return b && String(b.del) === "1";
+  });
+}
+
+/* 지금 값 모으기 — 고친 것이 있으면 그것, 없으면 원래 것 */
+function aEditNow(key){
+  const d = cxAuditOf(key) || {};
+  const b = aEditBag(key);
+  const v = visitOf(key) || {};
+  const f = auditFixDate(d) || {};
+  const 날 = String(b.date || d.date || "");
+  const 예정 = b.date ? String(b.yj) === "1" : /예정/.test(날);
+  return {
+    key: key,
+    company: (d.company || String(key).split("|")[2] || ""),
+    year: d.year || String(key).split("|")[0] || "",
+    quarter: d.quarter || String(key).split("|")[1] || "",
+    date: (날.match(/\d{4}-\d{2}-\d{2}/) || [""])[0],
+    yj: 예정,
+    fix: b.fix || f.date || "",
+    fixkind: b.fixkind || f.kind || "due",
+    status: b.status || d.finalOutput || "진행중",
+    place: b.place != null && b.place !== "" ? b.place : (v.place || ""),
+    staff: b.staff != null && b.staff !== "" ? b.staff : (v.staff || ""),
+    agenda: (function(){
+      try{ if(b.agenda) return JSON.parse(b.agenda) || []; }catch(e){}
+      return (v.agenda || []).map(function(a){ return [a.t || "", a.d || ""]; });
+    })(),
+    note: b.note || d.note || "",
+    reg: aEditIsReg(key)
+  };
+}
+
+/* ── 고치는 창 ──────────────────────────────────────────── */
+let _aeKey = "";
+function aEditOpen(key){
+  if(!key) return;
+  _aeKey = key;
+  const v = aEditNow(key);
+  const gone = document.getElementById("aedit"); if(gone) gone.remove();
+  const 줄 = function(i, t, d){
+    return '<div class="ae-ag" data-i="' + i + '">'
+      + '<input class="ae-t" value="' + esc(t || "") + '" placeholder="10:30 ~ 11:00">'
+      + '<input class="ae-d" value="' + esc(d || "") + '" placeholder="현장 점검">'
+      + '<button type="button" class="ae-agdel" title="이 줄 빼기">\u2715</button></div>';
+  };
+  const 잠금 = v.reg ? "" : " disabled";
+  const w = el('<div class="aedit-wrap" id="aedit">'
+    + '<div class="ae-back"></div>'
+    + '<div class="ae-box" role="dialog" aria-modal="true" aria-label="AUDIT 수정">'
+    +   '<header class="ae-hd"><div><b>AUDIT 수정</b>'
+    +     '<span>' + esc(coName(v.company)) + ' · ' + esc(v.year) + ' ' + esc(v.quarter) + '</span></div>'
+    +     '<button type="button" class="ae-x" title="닫기 (Esc)">\u2715</button></header>'
+    +   '<div class="ae-body">'
+    +     '<div class="ae-sec"><h5>기본 정보</h5><div class="ae-grid">'
+    +       '<label class="ae-f"><i>제조사</i><input id="ae-co" value="' + esc(v.company) + '"' + 잠금 + '></label>'
+    +       '<label class="ae-f sm"><i>연도</i><input id="ae-yr" value="' + esc(v.year) + '"' + 잠금 + '></label>'
+    +       '<label class="ae-f sm"><i>분기</i><input id="ae-qt" value="' + esc(v.quarter) + '"' + 잠금 + '></label>'
+    +       '<label class="ae-f"><i>실사 일자</i><span class="ae-row">'
+    +         '<input type="date" id="ae-date" value="' + esc(v.date) + '">'
+    +         '<label class="ae-ck"><input type="checkbox" id="ae-yj"' + (v.yj ? " checked" : "") + '><span></span>예정</label>'
+    +       '</span></label>'
+    +       '<label class="ae-f"><i>개선 일자 · 회신기한</i><span class="ae-row">'
+    +         '<input type="date" id="ae-fix" value="' + esc(v.fix) + '">'
+    +         '<select id="ae-fixkind"><option value="due"' + (v.fixkind === "due" ? " selected" : "") + '>회신기한</option>'
+    +         '<option value="done"' + (v.fixkind === "done" ? " selected" : "") + '>회신·평가일</option></select>'
+    +       '</span></label>'
+    +       '<label class="ae-f"><i>진행 상태</i><select id="ae-st">'
+    +         '<option value="진행중"' + (v.status !== "완료" ? " selected" : "") + '>진행중</option>'
+    +         '<option value="완료"' + (v.status === "완료" ? " selected" : "") + '>완료</option></select></label>'
+    +     '</div>'
+    +     (v.reg ? '' : '<p class="ae-lock">제조사 · 연도 · 분기는 자료를 잇는 <b>열쇠</b>라 원본 건에서는 바꿀 수 없습니다 '
+                     + '— 바꾸면 적어 둔 메모 · 현장평가 · 첨부가 끊깁니다.</p>')
+    +     '</div>'
+    +     '<div class="ae-sec"><h5>방문 일정</h5><div class="ae-grid">'
+    +       '<label class="ae-f wide"><i>장소</i><input id="ae-place" value="' + esc(v.place) + '" placeholder="업체 주소"></label>'
+    +       '<label class="ae-f wide"><i>참석자</i><input id="ae-staff" value="' + esc(v.staff) + '" placeholder="품질 홍길동 매니저"></label>'
+    +     '</div>'
+    +     '<div class="ae-agwrap" id="ae-agwrap">'
+    +       (v.agenda.length ? v.agenda.map(function(a, i){ return 줄(i, a[0], a[1]); }).join("") : 줄(0, "", ""))
+    +     '</div><button type="button" class="ae-agadd" id="ae-agadd">＋ 시간 줄 더하기</button></div>'
+    +     '<div class="ae-sec"><h5>특이사항 · 비고</h5>'
+    +       '<textarea id="ae-note" rows="3" placeholder="이 감사 건에 남길 말">' + esc(v.note) + '</textarea></div>'
+    +   '</div>'
+    +   '<footer class="ae-ft">'
+    +     '<button type="button" class="ae-del" id="ae-del">삭제</button>'
+    +     (v.reg ? '<button type="button" class="ae-more" id="ae-more">자세히 고치기 \u2197</button>' : '')
+    +     '<span class="ae-sp"></span>'
+    +     '<button type="button" class="ae-cancel">취소</button>'
+    +     '<button type="button" class="ae-ok" id="ae-ok">수정 저장</button>'
+    +   '</footer>'
+    + '</div></div>');
+  document.body.appendChild(w);
+  document.body.classList.add("adraw-on");
+
+  const 닫기 = function(){
+    w.remove();
+    const dr = document.getElementById("adraw-wrap");
+    if(!dr || dr.hidden) document.body.classList.remove("adraw-on");
+  };
+  w.querySelector(".ae-back").addEventListener("click", 닫기);
+  w.querySelector(".ae-x").addEventListener("click", 닫기);
+  w.querySelector(".ae-cancel").addEventListener("click", 닫기);
+  w.addEventListener("keydown", function(e){ if(e.key === "Escape") 닫기(); });
+  w.querySelector("#ae-agadd").addEventListener("click", function(){
+    const box = w.querySelector("#ae-agwrap");
+    box.insertAdjacentHTML("beforeend", 줄(box.children.length, "", ""));
+  });
+  w.querySelector("#ae-agwrap").addEventListener("click", function(e){
+    const x = e.target.closest(".ae-agdel");
+    if(x) x.closest(".ae-ag").remove();
+  });
+  const more = w.querySelector("#ae-more");
+  if(more) more.addEventListener("click", function(){ 닫기(); try{ arOpen(_aeKey); }catch(e){} });
+
+  w.querySelector("#ae-ok").addEventListener("click", function(){
+    const g = function(id){ const e2 = w.querySelector(id); return e2 ? String(e2.value || "").trim() : ""; };
+    const b = aEditBag(_aeKey);
+    b.date = g("#ae-date");
+    b.yj = w.querySelector("#ae-yj").checked ? "1" : "";
+    b.fix = g("#ae-fix");
+    b.fixkind = g("#ae-fixkind");
+    b.status = g("#ae-st");
+    b.place = g("#ae-place");
+    b.staff = g("#ae-staff");
+    b.note = g("#ae-note");
+    const ag = [];
+    w.querySelectorAll("#ae-agwrap .ae-ag").forEach(function(r){
+      const t = String(r.querySelector(".ae-t").value || "").trim();
+      const d2 = String(r.querySelector(".ae-d").value || "").trim();
+      if(t || d2) ag.push([t, d2]);
+    });
+    b.agenda = JSON.stringify(ag);
+    b.del = "";
+    aNoteSave();
+    닫기();
+    aEditRedraw(_aeKey);
+  });
+  w.querySelector("#ae-del").addEventListener("click", function(){
+    const v2 = aEditNow(_aeKey);
+    if(!confirm("정말 삭제하시겠습니까?\n\n" + coName(v2.company) + " · " + v2.year + " " + v2.quarter
+                + "\n\n목록과 모든 셈에서 빠집니다. 설정 화면에서 되살릴 수 있습니다.")) return;
+    aEditBag(_aeKey).del = "1";
+    aNoteSave();
+    닫기();
+    try{ aDrawClose(); }catch(e){}
+    aEditRedraw("");
+  });
+}
+
+/* 고친 뒤 화면을 다시 센다 */
+function aEditRedraw(key){
+  try{ applyAuditEdits(); }catch(e){}
+  try{ _dedupN = -1; }catch(e){}
+  try{ applyGFilter(); }catch(e){ console.warn("applyGFilter", e); }
+  try{ renderAuditKPIs(); }catch(e){}
+  if(key){
+    const card = [].slice.call(document.querySelectorAll(".acard"))
+      .filter(function(c){ return c.dataset.key === key; })[0];
+    if(card && card.classList.contains("in-draw")){ try{ aRefresh(key); }catch(e){} }
+  }
+}
+
+/* ── 고칠 건 고르는 창 (머리줄의 「AUDIT 수정」) ──────────────── */
+function aEditPickOpen(){
+  const gone = document.getElementById("aepick"); if(gone) gone.remove();
+  const rows = auditData.slice().sort(function(a, b){
+    return String(b.date || "").localeCompare(String(a.date || "")); });
+  const w = el('<div class="aedit-wrap" id="aepick">'
+    + '<div class="ae-back"></div>'
+    + '<div class="ae-box slim" role="dialog" aria-modal="true" aria-label="고칠 AUDIT 고르기">'
+    +   '<header class="ae-hd"><div><b>고칠 AUDIT 고르기</b>'
+    +     '<span>모두 ' + rows.length + '건 — 누르면 수정 창이 열립니다</span></div>'
+    +     '<button type="button" class="ae-x" title="닫기 (Esc)">\u2715</button></header>'
+    +   '<ul class="aep-list">'
+    +     rows.map(function(d){
+          const k = auditKey(d);
+          return '<li class="aep-row" data-aek="' + esc(k) + '">'
+            + '<span class="aep-yq">' + d.year + ' ' + esc(String(d.quarter).replace(/\(.*\)/, "")) + '</span>'
+            + '<span class="aep-co">' + esc(coName(d.company)) + '</span>'
+            + '<span class="aep-dt">' + esc(auditDateText(d.date)) + '</span>'
+            + '<span class="aep-st">' + statusChip(d.finalOutput) + '</span>'
+            + (aEditIsReg(k) ? '<span class="aep-tag">등록</span>' : '')
+            + '<span class="aep-go">고치기 \u203a</span></li>';
+        }).join("")
+    +   '</ul></div></div>');
+  document.body.appendChild(w);
+  document.body.classList.add("adraw-on");
+  const 닫기 = function(){
+    w.remove();
+    const dr = document.getElementById("adraw-wrap");
+    if(!dr || dr.hidden) document.body.classList.remove("adraw-on");
+  };
+  w.querySelector(".ae-back").addEventListener("click", 닫기);
+  w.querySelector(".ae-x").addEventListener("click", 닫기);
+  w.addEventListener("keydown", function(e){ if(e.key === "Escape") 닫기(); });
+  w.querySelector(".aep-list").addEventListener("click", function(e){
+    const li = e.target.closest(".aep-row"); if(!li) return;
+    닫기();
+    aEditOpen(li.dataset.aek);
+  });
+}
+
+/* 손잡이 — 연필·머리줄·서랍 */
+document.addEventListener("click", function(e){
+  const t = e.target;
+  if(!t || !t.closest) return;
+  const pen = t.closest("[data-aedit]");
+  if(pen){ e.preventDefault(); e.stopPropagation(); aEditOpen(pen.dataset.aedit); return; }
+  if(t.closest("#ae-open")){ e.preventDefault(); aEditPickOpen(); return; }
+  if(t.closest("#adraw-edit")){
+    e.preventDefault();
+    if(_draw && _draw.card) aEditOpen(_draw.card.dataset.key);
+    return;
+  }
+  if(t.closest("#ae-undo")){
+    e.preventDefault();
+    const ks = aEditHidden();
+    if(!ks.length) return;
+    if(!confirm("숨긴 AUDIT " + ks.length + "건을 모두 되살립니다.")) return;
+    ks.forEach(function(k){ aEditBag(k).del = ""; });
+    aNoteSave();
+    location.reload();
+  }
+}, true);
+
 /* ── 고르는 창의 상세 카드 (2026-12-07) ─────────────────────────
    창 위에 또 창을 띄우지 않고, 고른 줄 바로 아래로 펴 보인다.
    클레임 대시보드가 들고 있는 칸을 그대로 쓴다. */
@@ -7535,6 +7794,21 @@ function visitOf(key){
   const p = String(key).split("|");
   let v = null;
   try { v = visitPlan[key] || null; } catch(e){}
+  /* 화면에서 고친 방문일정이 있으면 그것을 덮어씌운다 */
+  try {
+    const b = (aNote[key] || {}).aedit;
+    if(b && (b.place || b.staff || b.agenda || b.date)){
+      const ag = (function(){ try{ return JSON.parse(b.agenda || "[]") || []; }catch(e){ return []; } })();
+      const base = v || {};
+      return {
+        date: (b.date || base.date || ""), time: base.time || "",
+        place: b.place || base.place || "", staff: b.staff || base.staff || "",
+        agenda: ag.length ? ag.map(function(x){ return { t: x[0] || "", d: x[1] || "" }; })
+                          : (base.agenda || []),
+        note: base.note || "", co: p[2] || ""
+      };
+    }
+  } catch(e){}
   if(v) return { date: v.date || "", time: v.time || "", place: v.place || "", staff: v.staff || "",
                  agenda: v.agenda || [], note: v.note || "", co: p[2] || "" };
   const r = visitRegOf(key);
@@ -9808,6 +10082,8 @@ function gapListHTML(key){
    「평가일 YYYY-MM-DD」(개선 끝난 날)를 먼저 찾고, 없으면 「회신기한 YYYY-MM-DD」. */
 function auditFixDate(d){
   const key = auditKey(d);
+  const 고침 = (aNote[key] || {})[typeof AEDIT !== "undefined" ? AEDIT : "aedit"];
+  if(고침 && 고침.fix) return { date: 고침.fix, kind: 고침.fixkind === "done" ? "done" : "due" };
   const det = auditDetails[key] || {};
   const fd = det.finalDoc || {};
   const 글 = [fd.capa, fd.result, fd.issue, d.note].filter(Boolean).join("  ");
@@ -10128,6 +10404,7 @@ function aDrawEl(){
           <div class="adraw-side" id="adraw-side"></div>
         </div>
         <div class="adraw-act">
+          <button class="adraw-b" id="adraw-edit" type="button" title="이 AUDIT 건을 고칩니다">수정</button>
           <button class="adraw-b" id="adraw-wide" type="button" title="넓게 / 좁게 보기">넓게</button>
           <button class="adraw-b x" id="adraw-x" type="button" title="닫기 (Esc)">✕</button>
         </div>
@@ -10635,7 +10912,16 @@ function gMatch(d){
   }
   return true;
 }
-function gData(){ return auditData.filter(gMatch); }
+let _dedupN = -1;
+/* 어느 화면에서 부르든 같은 수가 나오게 — 자료가 늘면 한 번만 다시 추린다 */
+function gData(){
+  if(auditData.length !== _dedupN){
+    try{ applyAuditEdits(); }catch(e){}
+    try{ dedupAudits(); }catch(e){}
+    _dedupN = auditData.length;
+  }
+  return auditData.filter(gMatch);
+}
 function gActive(){ return Object.keys(GF_DEF).some(k => gF[k] !== GF_DEF[k]); }
 
 const GF_LABEL = {
@@ -13986,6 +14272,7 @@ function arPdfShow(name, body){
 
 /* 등록한 감사를 목록에 얹는다 */
 try { applyNewAudits(); } catch(e){ console.warn("applyNewAudits", e); }
+try { applyAuditEdits(); } catch(e){ console.warn("applyAuditEdits", e); }
 try { dedupAudits(); } catch(e){ console.warn("dedupAudits", e); }
 
 /* ============================== INIT ============================== */
@@ -14668,6 +14955,103 @@ showPage("audit");
   .cxp-apply:hover{ filter:brightness(1.07); }
   @media (max-width:640px){ .cxp-box{ width:96vw; max-height:92vh; } }
 
+  /* ═════ AUDIT 고치기 창 (2026-12-07) ═════ */
+  .yr-edit{
+    position:absolute; top:4px; right:5px; width:19px; height:19px; border-radius:6px;
+    display:grid; place-items:center; font-size:11px; color:var(--muted);
+    background:rgba(255,255,255,.92); border:1px solid var(--border);
+    opacity:0; transition:opacity .13s, color .13s; cursor:pointer;
+  }
+  .yr-co{ position:relative; }
+  .yr-co:hover .yr-edit{ opacity:1; }
+  .yr-edit:hover{ color:var(--accent-strong); border-color:var(--accent); background:#fff; }
+
+  .aedit-wrap{ position:fixed; inset:0; z-index:80; display:flex; align-items:center; justify-content:center; }
+  .ae-back{ position:absolute; inset:0; background:rgba(17,24,39,.42); }
+  .ae-box{
+    position:relative; width:min(760px, 94vw); max-height:88vh; display:flex; flex-direction:column;
+    background:#fff; border-radius:18px; box-shadow:0 24px 64px rgba(17,24,39,.28); overflow:hidden;
+  }
+  .ae-box.slim{ width:min(620px, 94vw); }
+  .ae-hd{ display:flex; align-items:center; justify-content:space-between; gap:12px;
+          padding:15px 18px 13px; border-bottom:1px solid var(--border); }
+  .ae-hd b{ font-size:16px; font-weight:800; letter-spacing:-.02em; }
+  .ae-hd span{ display:block; margin-top:3px; font-size:11.5px; color:var(--muted); }
+  .ae-x{ cursor:pointer; font-size:14px; color:var(--ink-2); background:var(--surface-2);
+         border:0; border-radius:9px; padding:6px 10px; }
+  .ae-body{ flex:1; min-height:0; overflow-y:auto; padding:16px 18px 20px; background:#f8f9fc; }
+  .ae-sec{ background:#fff; border:1px solid var(--border); border-radius:13px; padding:14px 16px; }
+  .ae-sec + .ae-sec{ margin-top:12px; }
+  .ae-sec h5{ margin:0 0 11px; font-size:12.5px; font-weight:800; color:var(--ink-2); }
+  .ae-grid{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:11px 14px; }
+  .ae-f{ display:flex; flex-direction:column; gap:5px; min-width:0; }
+  .ae-f.wide{ grid-column:1 / -1; }
+  .ae-f.sm{ max-width:170px; }
+  .ae-f i{ font-style:normal; font-size:11px; font-weight:700; color:var(--muted); }
+  .ae-f input, .ae-f select, .ae-body textarea{
+    font-family:inherit; font-size:13px; color:var(--ink); background:#fff;
+    border:1px solid var(--border); border-radius:9px; padding:8px 10px; outline:none; min-width:0;
+  }
+  .ae-f input:focus, .ae-f select:focus, .ae-body textarea:focus{ border-color:var(--accent); }
+  .ae-f input:disabled{ background:var(--surface-2); color:var(--muted); cursor:not-allowed; }
+  .ae-row{ display:flex; align-items:center; gap:8px; }
+  .ae-row input[type=date]{ flex:1; min-width:0; }
+  .ae-ck{ display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700;
+          color:var(--ink-2); white-space:nowrap; cursor:pointer; }
+  .ae-ck input{ position:absolute; opacity:0; width:0; height:0; }
+  .ae-ck span{ width:16px; height:16px; border-radius:5px; border:1.5px solid var(--border-strong);
+               background:#fff; position:relative; display:inline-block; }
+  .ae-ck input:checked + span{ background:var(--accent); border-color:var(--accent); }
+  .ae-ck input:checked + span::after{ content:""; position:absolute; left:5px; top:1.5px;
+    width:3.5px; height:8px; border:solid #fff; border-width:0 2px 2px 0; transform:rotate(42deg); }
+  .ae-lock{ margin:11px 0 0; font-size:11.5px; line-height:1.6; color:var(--muted);
+            background:var(--surface-2); border-radius:9px; padding:9px 11px; }
+  .ae-lock b{ color:var(--ink-2); }
+  .ae-agwrap{ display:flex; flex-direction:column; gap:6px; margin-top:11px; }
+  .ae-ag{ display:grid; grid-template-columns:150px minmax(0,1fr) 30px; gap:7px; }
+  .ae-ag input{ font-family:inherit; font-size:12.5px; border:1px solid var(--border);
+                border-radius:8px; padding:7px 9px; outline:none; min-width:0; }
+  .ae-ag .ae-t{ font-family:var(--font-mono); }
+  .ae-ag input:focus{ border-color:var(--accent); }
+  .ae-agdel{ cursor:pointer; font-size:11px; color:var(--muted); background:var(--surface-2);
+             border:0; border-radius:7px; }
+  .ae-agdel:hover{ color:var(--critical); background:var(--critical-tint); }
+  .ae-agadd{ margin-top:9px; cursor:pointer; font-family:inherit; font-size:11.5px; font-weight:700;
+             color:var(--accent-strong); background:var(--accent-tint); border:0;
+             border-radius:8px; padding:7px 12px; }
+  .ae-body textarea{ width:100%; box-sizing:border-box; resize:vertical; line-height:1.6; }
+  .ae-ft{ display:flex; align-items:center; gap:8px; padding:12px 18px;
+          border-top:1px solid var(--border); background:var(--surface-2); }
+  .ae-sp{ flex:1; }
+  .ae-del{ cursor:pointer; font-family:inherit; font-size:12.5px; font-weight:800; color:var(--critical);
+           background:#fff; border:1px solid var(--border); border-radius:10px; padding:8px 14px; }
+  .ae-del:hover{ background:var(--critical-tint); border-color:var(--critical); }
+  .ae-more{ cursor:pointer; font-family:inherit; font-size:12px; font-weight:700; color:var(--ink-2);
+            background:#fff; border:1px solid var(--border); border-radius:10px; padding:8px 12px; }
+  .ae-cancel{ cursor:pointer; font-family:inherit; font-size:12.5px; font-weight:700; color:var(--ink-2);
+              background:#fff; border:1px solid var(--border); border-radius:10px; padding:8px 14px; }
+  .ae-ok{ cursor:pointer; font-family:inherit; font-size:12.5px; font-weight:800; color:#fff;
+          background:var(--accent); border:0; border-radius:10px; padding:9px 18px;
+          box-shadow:0 3px 10px rgba(91,91,214,.28); }
+  .ae-ok:hover{ filter:brightness(1.07); }
+
+  .aep-list{ list-style:none; margin:0; padding:6px 0; overflow-y:auto; flex:1; min-height:140px; }
+  .aep-row{ display:grid; grid-template-columns:104px minmax(0,1fr) 132px 72px auto auto; gap:10px;
+            align-items:center; padding:10px 18px; cursor:pointer; border-bottom:1px solid var(--border); }
+  .aep-row:hover{ background:var(--accent-tint); }
+  .aep-yq{ font-family:var(--font-mono); font-size:11.5px; font-weight:800; color:var(--accent-strong); }
+  .aep-co{ font-size:13.5px; font-weight:800; color:var(--ink); overflow:hidden; text-overflow:ellipsis;
+           white-space:nowrap; }
+  .aep-dt{ font-family:var(--font-mono); font-size:11.5px; color:var(--muted); white-space:nowrap; }
+  .aep-tag{ font-size:10px; font-weight:800; color:var(--accent-strong); background:var(--accent-tint);
+            border-radius:5px; padding:2px 6px; }
+  .aep-go{ font-size:11.5px; font-weight:700; color:var(--muted); white-space:nowrap; }
+  .aep-row:hover .aep-go{ color:var(--accent-strong); }
+  @media (max-width:700px){
+    .ae-grid{ grid-template-columns:1fr; } .ae-f.sm{ max-width:none; }
+    .aep-row{ grid-template-columns:1fr auto; gap:4px 10px; }
+  }
+
   /* ═════ 고르는 창 — 크게 · 두 칸 (2026-12-07) ═════ */
   .cxp-box{
     width:min(1200px, 92vw) !important; max-width:none !important;
@@ -14968,6 +15352,15 @@ showPage("audit");
     /* 기록 내보내기·불러오기는 설정으로 옮긴다 (DOM 만 옮기므로 하던 일은 그대로) */
     var tools = id("v2-tools");
     if(tools){
+      try{
+        var 숨 = (window.__aeHidden || function(){ return []; })();
+        if(숨.length){
+          var u = document.createElement("button");
+          u.type = "button"; u.id = "ae-undo"; u.className = "v2btn";
+          u.textContent = "숨긴 AUDIT " + 숨.length + "건 되살리기";
+          tools.appendChild(u);
+        }
+      }catch(e){}
       ["anote-out","anote-in","anote-file","asv-bar"].forEach(function(x){
         var e = id(x); if(e) tools.appendChild(e);
       });
