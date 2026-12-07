@@ -700,7 +700,7 @@ function App() {
   const [to, setTo]     = useState('');
   const [기간열림, set기간] = useState(false);
   const [돌림, set돌림] = useState(false);
-  const [갱신, set갱신] = useState('2026-12-07 15:37');
+  const [갱신, set갱신] = useState('2026-12-07 15:44');
 
   /* 목록 쪽 거르개 */
   const [q, setQ]       = useState('');
@@ -801,6 +801,7 @@ function App() {
   }, [바탕, lateDays]);
 
   const 바탕n = 바탕.length;
+  const 귀책수 = 바탕.filter(c => c.fault).length;      /* 제조사 귀책으로 가려진 건 */
   const 최근 = useMemo(() => 바탕.slice().sort((a,b)=>String(b.first).localeCompare(String(a.first))).slice(0,6), [바탕]);
 
   const 해들 = useMemo(() => [...new Set(DATA.map(c => (c.first||'').slice(0,4)).filter(Boolean))].sort().reverse(), []);
@@ -913,7 +914,7 @@ function App() {
             return (
               <tr key={c.k} onClick={()=>setOpenK(on ? null : c.k)} tabIndex={0}
                 onKeyDown={e=>{ if(e.key==='Enter') setOpenK(on ? null : c.k); }}
-                className={'cursor-pointer border-t border-ink-100 align-middle transition '
+                className={'group cursor-pointer border-t border-ink-100 align-middle transition '
                   + (on ? 'bg-brand-50/80' : 'hover:bg-brand-50/50')}>
                 <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[12.5px] font-semibold text-ink-700">{c.first || <span className="text-ink-300">—</span>}</td>
                 <td className="whitespace-nowrap px-3 py-2.5">
@@ -928,8 +929,15 @@ function App() {
                 <td className="px-3 py-2.5">
                   <div className="flex items-center gap-1">
                     <span className="truncate text-[13px] font-bold" title={c.co}>{c.co}</span>
-                    {c.fault && <span title="따져 보니 만든 쪽 잘못으로 가려진 건"
-                      className="shrink-0 whitespace-nowrap rounded bg-orange-50 px-1 py-px text-[10px] font-bold text-orange-700 ring-1 ring-orange-200">귀책</span>}
+                    {간단
+                      ? (c.fault && <span title="따져 보니 만든 쪽 잘못으로 가려진 건"
+                          className="shrink-0 whitespace-nowrap rounded bg-orange-50 px-1 py-px text-[10px] font-bold text-orange-700 ring-1 ring-orange-200">귀책</span>)
+                      : <button type="button" onClick={e=>{ e.stopPropagation(); 저장하기(c.k, { fault: !c.fault }); }}
+                          title={c.fault ? '제조사 귀책 표시를 풉니다 (이 화면에서만)'
+                                         : '제조사 귀책으로 표시합니다 (이 화면에서만)'}
+                          className={'shrink-0 whitespace-nowrap rounded px-1 py-px text-[10px] font-bold ring-1 transition '
+                            + (c.fault ? 'bg-orange-50 text-orange-700 ring-orange-200 hover:bg-orange-100'
+                                       : 'bg-white text-ink-300 opacity-0 ring-ink-200 hover:text-orange-600 hover:ring-orange-300 group-hover:opacity-100 focus:opacity-100')}>귀책</button>}
                   </div>
                 </td>
                 <td className="px-3 py-2.5">
@@ -1154,7 +1162,7 @@ function App() {
           <div className="space-y-4">
             <Card>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative min-w-[300px] flex-1">
+                <div className="relative min-w-[264px] flex-1">
                   <Ic p={P.search} cls="pointer-events-none absolute left-3 top-[16px] w-[17px] h-[17px] text-ink-400" />
                   <input value={q} onChange={e=>setQ(e.target.value)} type="search"
                     placeholder="브랜드 · 제조사 · 제품명 · 품번 · 클레임 내용 · 번호 검색"
@@ -1169,8 +1177,17 @@ function App() {
                 <Pick label="담당자" value={emp} onChange={setEmp} options={opts.emp} w="w-[118px]" />
                 <Pick label="구분" value={kind} onChange={setKind} w="w-[98px]"
                   options={[{v:'all',t:'전체'},{v:'사후',t:'사후'},{v:'사전',t:'사전'}]} />
-                <Pick label="귀책" value={귀책} onChange={set귀책} w="w-[126px]"
-                  options={[{v:'all',t:'전체'},{v:'y',t:'제조사 귀책'},{v:'n',t:'귀책 아님'}]} />
+                <button type="button" aria-pressed={귀책 !== 'all'}
+                  onClick={()=>set귀책(v => v === 'all' ? 'y' : (v === 'y' ? 'n' : 'all'))}
+                  title="누를 때마다 전체 → 제조사 귀책만 → 귀책 아님만 으로 바뀝니다"
+                  className={'flex h-[50px] shrink-0 items-center gap-1.5 rounded-xl border px-3 text-[13px] font-bold transition '
+                    + (귀책 === 'y' ? 'border-orange-300 bg-orange-50 text-orange-700'
+                      : 귀책 === 'n' ? 'border-ink-300 bg-ink-100 text-ink-700'
+                      : 'border-ink-200 text-ink-600 hover:border-ink-300 hover:bg-ink-50')}>
+                  <span className={'h-2 w-2 shrink-0 rounded-full ' + (귀책 === 'y' ? 'bg-orange-500' : 귀책 === 'n' ? 'bg-ink-400' : 'bg-ink-300')} />
+                  <span className="whitespace-nowrap">{귀책 === 'y' ? '제조사 귀책만' : 귀책 === 'n' ? '귀책 아님만' : '귀책 전체'}</span>
+                  {귀책 !== 'all' && <b className="font-mono text-[12px] opacity-70">{귀책 === 'y' ? 귀책수 : (바탕n - 귀책수)}</b>}
+                </button>
                 <button onClick={초기화} disabled={비었나}
                   className="flex h-[50px] items-center gap-1.5 rounded-xl border border-ink-200 px-3 text-[13px] font-semibold text-ink-600 transition hover:border-ink-300 hover:bg-ink-50 disabled:opacity-40">
                   <Ic p={P.reset} cls="w-4 h-4" />초기화
