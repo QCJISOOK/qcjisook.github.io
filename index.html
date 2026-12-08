@@ -6843,6 +6843,14 @@ function asvRedraw(){
   document.querySelectorAll(".acard.open").forEach(function(card){
     if(typeof aRefresh === "function") aRefresh(card.dataset.key, true);   /* 저절로 도는 쪽 */
   });
+  /* 「클레임에서 품목 선택」을 열어 둔 참이면 거기도 다시 그린다 */
+  if(document.getElementById("cxpick") && typeof cxPickPaint === "function"){
+    try {
+      const 열린 = _pickOpen;
+      cxPickPaint();
+      if(열린){ _pickOpen = ""; cxPickSide(열린); }
+    } catch(e){}
+  }
 }
 
 
@@ -6916,6 +6924,7 @@ async function asvPushFiles(){
 function asvTakeFiles(rows){
   let n = 0;
   (rows || []).forEach(function(r){
+    if(String(r.bag || "").indexOf("clm::") === 0){ n += cxUpTake(r); return; }  /* 클레임 화면이 올린 것 */
     if(/^ix[|@]/.test(String(r.bag))) return;
     const bag = r.bag;
     const list = aPicMem[bag] = aPicMem[bag] || [];
@@ -6950,6 +6959,62 @@ function asvTakeFiles(rows){
     n++;
   });
   return n;
+}
+
+/* ── 클레임 화면에서 올린 사진·대책서 (2026-12-08) ────────────────────────
+   「클레임 접수 현황」 상세에서 직접 올린 것이 같은 공동 기록 서버 files 칸에
+   clm::<클레임번호>::shot / ::file 로 담긴다. 여기서는 읽기만 해서
+   「클레임에서 품목 선택」 상세와 「2. 문서점검 — 불만협의체」 카드에 얹는다. */
+const CLAIM_UP = {};                       /* { 클레임번호: { shots:[], files:[] } } */
+function cxUpTake(r){
+  const p = String(r.bag).split("::");      /* clm :: 번호 :: shot|file */
+  const no = p[1] || "";
+  if(!no) return 0;
+  const 갈래 = p[2] === "file" ? "files" : "shots";
+  const 통 = CLAIM_UP[no] = CLAIM_UP[no] || { shots: [], files: [] };
+  const at = 통[갈래].findIndex(function(x){ return x.id === r.id; });
+  if(r.gone){ if(at >= 0){ 통[갈래].splice(at, 1); return 1; } return 0; }
+  const 때 = String(r.at || "").slice(0, 10);
+  const o = (갈래 === "shots")
+    ? { id: r.id, c: r.name, d: asvDriveUrl(r.drive, "image/jpeg"), drive: r.drive,
+        sz: +r.size || 0, at: 때, 올림: 1 }
+    : { id: r.id, name: r.name, drive: r.drive, sz: +r.size || 0, at: 때, n: 0, pages: [],
+        label: /대책|개선/.test(r.name) ? "재발방지대책서" : /공문/.test(r.name) ? "공문" : "문서",
+        u: asvDriveUrl(r.drive, r.type), 올림: 1 };
+  if(at >= 0) 통[갈래][at] = o; else 통[갈래].push(o);
+  cxUpSoon();
+  return 1;
+}
+
+/* 드라이브 그림은 회사 구글 계정으로 들어간 창에서만 열린다.
+   인쇄·PPT 에서도 빠지지 않게 알맹이를 받아 와 그림 자체로 바꿔 둔다.
+   서버가 아직 알맹이를 건네주지 않으면 (옛 배포) 조용히 드라이브 주소를 쓴다. */
+let _cxUpT = null, _cxUpBusy = 0;
+function cxUpSoon(){
+  clearTimeout(_cxUpT);
+  _cxUpT = setTimeout(function(){ cxUpFill(); }, 1200);
+}
+async function cxUpFill(){
+  if(_cxUpBusy || !asvOn()) return;
+  const 할것 = [];
+  Object.keys(CLAIM_UP).forEach(function(no){
+    CLAIM_UP[no].shots.forEach(function(p){ if(p.drive && !p.몸) 할것.push(p); });
+  });
+  if(!할것.length) return;
+  _cxUpBusy = 1;
+  let 바뀜 = 0;
+  for(const p of 할것){
+    p.몸 = 1;                                   /* 한 번만 해 본다 */
+    try {
+      const u = asvUrl + (asvUrl.indexOf("?") < 0 ? "?" : "&")
+              + "k=" + encodeURIComponent(asvKey) + "&file=" + encodeURIComponent(p.drive);
+      const r = await fetch(u, { cache: "no-store" });
+      const j = await r.json();
+      if(j && j.ok && j.b64){ p.d = "data:" + (j.type || "image/jpeg") + ";base64," + j.b64; 바뀜++; }
+    } catch(e){}
+  }
+  _cxUpBusy = 0;
+  if(바뀜) try { asvRedraw(); } catch(e){}
 }
 
 /* ── 서버 주소 · 이름 ── */
@@ -7530,7 +7595,18 @@ const CLAIM_LINK = (function(){
 const CXADD = "cxadd";
 
 function cxAuditOf(key){ return auditData.filter(function(x){ return auditKey(x) === key; })[0] || null; }
-function cxClaimOf(no){ for(let i=0;i<CLAIM_LINK.length;i++) if(CLAIM_LINK[i].no === no) return CLAIM_LINK[i]; return null; }
+function cxClaimOf(no){
+  let c = null;
+  for(let i=0;i<CLAIM_LINK.length;i++) if(CLAIM_LINK[i].no === no){ c = CLAIM_LINK[i]; break; }
+  if(!c) return null;
+  /* 클레임 화면에서 직접 올린 사진·대책서를 뒤에 덧붙인다 — 덮지 않는다 */
+  const u = (typeof CLAIM_UP !== "undefined") ? CLAIM_UP[no] : null;
+  if(!u || (!u.shots.length && !u.files.length)) return c;
+  return Object.assign({}, c, {
+    shots: (c.shots || []).concat(u.shots),
+    files: (c.files || []).concat(u.files)
+  });
+}
 /* 제조사 이름이 달라도((주)·화장품 등) 같은 곳으로 묶어 찾는다 */
 function cxLinkAll(d){
   const co = coName(d && d.company);
@@ -7704,7 +7780,16 @@ window.__ad = {
   lines: function(t){ return aItemLines(t); },
   doc: function(k, sec){ return sec === "cf" ? aPdfCF(k) : sec === "ci" ? aPdfCI(k) : aPdfER(k); },
   xl: function(k){ return aXlDocs(k); },
-  css: function(l){ return xPCss(!!l); }
+  css: function(l){ return xPCss(!!l); },
+  cxLink: function(){ return CLAIM_LINK.length; },
+  cxNo: function(i){ return (CLAIM_LINK[i || 0] || {}).no || ""; },
+  cxUp: function(r){ return cxUpTake(r); },
+  cxOf: function(no){ return cxClaimOf(no); },
+  cxHTML: function(no){ return cxPickDetailHTML(cxClaimOf(no)); },
+  cxAdd: function(key, list){ return cxAddPut(key, list); },
+  cxPhotos: function(key){ return cxLinkPhotos(key); },
+  cxRows: function(key){ return cxLinkRows(key); },
+  key: function(i){ return auditKey(auditData[i]); }
 };
 function aEditHidden(){
   return Object.keys(aNote || {}).filter(function(k){

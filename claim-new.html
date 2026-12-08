@@ -90,6 +90,7 @@ const P = {
   wide:   'M9 3H3v6M3 3l7 7M15 21h6v-6M21 21l-7-7',
   narrow: 'M3 9h6V3M10 10 3 3M21 15h-6v6M14 14l7 7'
 };
+const 확장자 = (n) => { const m = String(n || '').match(/\.([a-z0-9]{1,5})$/i); return m ? m[1].toUpperCase() : ''; };
 const 크기글 = (n) => !n ? '' : (n >= 1048576 ? (n / 1048576).toFixed(1) + 'MB'
                                 : Math.max(1, Math.round(n / 1024)) + 'KB');
 const Ic = ({p, cls='w-4 h-4'}) => (
@@ -150,7 +151,18 @@ async function srvPull() {
     if (!v) { 받음[no] = null; return; }              /* 빈 값 = 그 건은 되돌렸다 */
     try { 받음[no] = JSON.parse(v); } catch (e) {}
   });
-  return { 고침: 받음, at: j.at || '' };
+  const 파일 = [];
+  (j.files || []).forEach(row => {
+    const bag = String(row.bag || '');
+    if (bag.indexOf('clm::') !== 0) return;          /* 클레임 것만 — 감사 첨부는 지나친다 */
+    const p = bag.split('::');                       /* clm :: 클레임번호 :: shot|file */
+    if (!p[1]) return;
+    파일.push({ id: String(row.id || ''), no: p[1], 갈래: p[2] === 'file' ? 'file' : 'shot',
+                name: String(row.name || ''), type: String(row.type || ''),
+                size: +row.size || 0, drive: String(row.drive || ''),
+                by: String(row.by || ''), at: String(row.at || ''), gone: !!row.gone });
+  });
+  return { 고침: 받음, 파일: 파일, at: j.at || '' };
 }
 async function srvPush(목록) {                        /* [[번호, 값 또는 null], …] */
   if (!목록.length) return '';
@@ -167,6 +179,124 @@ async function srvPush(목록) {                        /* [[번호, 값 또는 
   return j.at || '';
 }
 const 때글 = t => String(t || '').slice(11, 16);
+
+/* ── 사진 · 대책서 올리기 ─────────────────────────────────────────────────
+   알맹이(사진·PDF)는 구글 드라이브에 담기고, 「어느 클레임 것인지」만 공동 기록
+   서버의 files 칸에 줄로 남는다 — AUDIT 대시보드가 쓰는 자리와 같은 곳이다.
+   담는 이름(bag)이 clm::<클레임번호>::shot / ::file 이라, ERP·관리대장을 다시
+   받아 자료를 새로 깔아도 번호만 보고 올린 것이 그대로 다시 붙는다.
+   그래서 재동기화로 지워지지 않고, ERP 에서 온 것과 나란히 함께 보인다. */
+const FBAG   = (no, 갈래) => 'clm::' + no + '::' + 갈래;
+const 파일열쇠 = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const 사진장변 = 1600;                        /* 올리기 전에 장변을 이만큼으로 줄인다 */
+const 문서한도 = 20 * 1024 * 1024;            /* 문서 한 개 20MB 까지 */
+const 사진한도 = 40 * 1024 * 1024;            /* 줄이기 전 사진 원본 */
+const 사진꼴 = /\.(jpe?g|png|webp|gif|bmp|heic|heif)$/i;
+const 문서꼴 = /\.(pdf|xlsx?|xlsm|docx?|pptx?|hwpx?|zip|txt|csv|jpe?g|png|webp)$/i;
+const 딱지 = n => /대책|개선/.test(n) ? '재발방지대책서' : /공문/.test(n) ? '공문'
+            : /성적|시험/.test(n) ? '시험성적서' : /사진|이미지/.test(n) ? '사진' : '문서';
+
+function 드라이브보기(drive, 사진인가){
+  if (!drive) return '';
+  return 사진인가 ? 'https://lh3.googleusercontent.com/d/' + drive + '=w2200'
+                  : 'https://drive.google.com/file/d/' + drive + '/view';
+}
+/* 회사 구글 계정으로 들어가 있지 않은 창에서도 보이게 — 서버가 알맹이를 건네준다.
+   (서버를 아직 새로 올리지 않았으면 조용히 접고 드라이브 주소만 쓴다) */
+const 서버알맹이 = drive => SRV_URL + '?k=' + encodeURIComponent(SRV_KEY)
+                          + '&file=' + encodeURIComponent(drive);
+
+const 밑글자 = blob => new Promise((ok, no) => {
+  const fr = new FileReader();
+  fr.onload  = () => ok(String(fr.result).split(',')[1] || '');
+  fr.onerror = () => no(fr.error || new Error('파일을 읽지 못했습니다'));
+  fr.readAsDataURL(blob);
+});
+
+/* 사진은 올리기 전에 줄인다 — 장변 1600px · JPEG. 움직이는 gif 는 그대로 둔다 */
+function 사진줄이기(f){
+  return new Promise(res => {
+    if (!/^image\//.test(f.type || '') || /gif$/i.test(f.type || '')) { res(null); return; }
+    const u = URL.createObjectURL(f);
+    const im = new Image();
+    im.onload = () => {
+      URL.revokeObjectURL(u);
+      const 배 = Math.min(1, 사진장변 / Math.max(im.width, im.height));
+      if (배 >= 1 && f.size <= 900 * 1024) { res(null); return; }    /* 이미 작으면 그대로 */
+      const cv = document.createElement('canvas');
+      cv.width  = Math.max(1, Math.round(im.width  * 배));
+      cv.height = Math.max(1, Math.round(im.height * 배));
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+      g.drawImage(im, 0, 0, cv.width, cv.height);
+      /* 장변을 줄인 것은 늘 쓴다(그려지는 속도가 핵심) · 크기만 줄일 때는 작아질 때만 */
+      try { cv.toBlob(b => res(b ? ((배 < 1 || b.size < f.size) ? b : null) : null), 'image/jpeg', 0.84); }
+      catch (e) { res(null); }
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); res(null); };
+    im.src = u;
+  });
+}
+
+/* 한 줄 올리기 · 빼기 — 서버는 몇 건 받았는지만 돌려준다.
+   드라이브 주소는 다음 번 받아오기(srvPull) 때 따라온다. */
+async function srvFilePut(row){
+  const r = await fetch(SRV_URL, { method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ by: 적은이 || '클레임 화면', k: SRV_KEY, files: [row] }) });
+  const j = await r.json();
+  if (!j || !j.ok) throw new Error((j && j.err) || '서버가 받아들이지 않았습니다');
+  return j;
+}
+
+/* 서버에서 온 파일 줄을 클레임 번호별로 묶는다 */
+function 파일묶기(rows){
+  const 통 = {};
+  (rows || []).forEach(r => {
+    if (r.gone) return;
+    const 칸 = 통[r.no] = 통[r.no] || { shots: [], files: [] };
+    const 때 = (r.at || '').slice(0, 10);
+    if (r.갈래 === 'shot') {
+      칸.shots.push({ id: r.id, c: r.name, d: 드라이브보기(r.drive, true), drive: r.drive,
+                      type: r.type, sz: r.size, at: 때, by: r.by, 올림: 1 });
+    } else {
+      칸.files.push({ id: r.id, label: 딱지(r.name), name: r.name, drive: r.drive, type: r.type,
+                      sz: r.size, at: 때, by: r.by, n: 0, pages: [],
+                      u: 드라이브보기(r.drive, /^image\//.test(r.type || '')), 올림: 1 });
+    }
+  });
+  Object.keys(통).forEach(no => {
+    통[no].shots.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    통[no].files.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+  });
+  return 통;
+}
+
+/* 드라이브 그림이 안 열리면(회사 계정으로 안 들어온 창) 서버에서 알맹이를 받아 끼운다 */
+const 알맹이방 = {};
+function 그림실패(e){
+  const im = e.target;
+  if (!im || im.dataset.bak) return;
+  const id = im.dataset.drive || '';
+  if (!id) return;
+  im.dataset.bak = '1';
+  if (알맹이방[id]) { im.src = 알맹이방[id]; return; }
+  fetch(서버알맹이(id), { cache: 'no-store' }).then(r => r.json()).then(j => {
+    if (!j || !j.ok || !j.b64) return;
+    알맹이방[id] = 'data:' + (j.type || 'image/jpeg') + ';base64,' + j.b64;
+    im.src = 알맹이방[id];
+  }).catch(() => {});
+}
+/* 서버를 거쳐 알맹이를 받아 내려받기 — 로그인 없이도 되게 */
+async function 서버내려받기(f){
+  const r = await fetch(서버알맹이(f.drive), { cache: 'no-store' });
+  const j = await r.json();
+  if (!j || !j.ok || !j.b64) throw new Error((j && j.err) || '서버가 알맹이를 주지 않았습니다');
+  const bin = atob(j.b64);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+  return new Blob([buf], { type: j.type || f.type || 'application/octet-stream' });
+}
 
 /* ── 꼴 ─────────────────────────────────────────────────── */
 const ST = {
@@ -343,26 +473,64 @@ function Kpi({ icon, tint, chip, label, top, unit='건', onPick }) {
 }
 
 /* ── 상세 패널에 딸린 것들 ───────────────────────────────── */
-function Thumbs({ list, onBig }) {
+function Thumbs({ list, onBig, onDel }) {
   if (!list || !list.length) return null;
   return (
     <div className="flex flex-wrap gap-2">
       {list.map((p, i) => (
-        <button key={i} type="button" onClick={()=>onBig(p)} title={p.c + ' — 누르면 크게 봅니다'}
+        <div key={p.id || i}
           className="group relative h-[150px] w-[150px] shrink-0 overflow-hidden rounded-xl border border-ink-200 bg-ink-50 transition hover:border-brand-500 hover:shadow-card">
-          <img src={p.d} alt={p.c} loading="lazy" className="block h-full w-full object-cover" />
-          <span className="absolute inset-x-0 bottom-0 truncate bg-ink-900/60 px-1.5 py-1 text-[10.5px] text-white opacity-0 transition group-hover:opacity-100">{p.c}</span>
-        </button>
+          <button type="button" onClick={()=>onBig(p)} title={p.c + ' — 누르면 크게 봅니다'}
+            className="block h-full w-full">
+            <img src={p.d} alt={p.c} loading="lazy" data-drive={p.drive || ''} onError={그림실패}
+              className="block h-full w-full object-cover" />
+          </button>
+          {p.중 && (
+            <span className="absolute inset-0 grid place-items-center bg-white/75 text-[11.5px] font-bold text-brand-700">
+              <span className="flex items-center gap-1"><span className="spin inline-block h-3 w-3 rounded-full border-2 border-brand-200 border-t-brand-600" />올리는 중…</span>
+            </span>
+          )}
+          {p.탈 && (
+            <span className="absolute inset-x-0 top-0 bg-rose-600/90 px-1.5 py-1 text-[10.5px] font-bold text-white">{p.탈}</span>
+          )}
+          {!!p.올림 && !p.중 && (
+            <span className="absolute left-1 top-1 rounded bg-brand-600/90 px-1 py-px text-[10px] font-bold text-white">올림</span>
+          )}
+          {!!p.올림 && !p.중 && onDel && (
+            <button type="button" onClick={()=>onDel(p)} title={'이 사진 빼기 — ' + p.c}
+              className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-lg bg-ink-900/55 text-white opacity-0 transition hover:bg-rose-600 group-hover:opacity-100">
+              <Ic p={P.x} cls="w-3.5 h-3.5" />
+            </button>
+          )}
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-ink-900/60 px-1.5 py-1 text-[10.5px] text-white opacity-0 transition group-hover:opacity-100">{p.c}</span>
+        </div>
       ))}
     </div>
   );
 }
-function FileCard({ f, open, onOpen }) {
+function FileCard({ f, open, onOpen, onDel }) {
   const [중, set중] = useState('');
   const 쪽있나 = !!(f.pages && f.pages.length);
   const 내려받기 = async (e) => {
     e.stopPropagation();
     const pages = f.pages || [];
+    /* 올린 것은 서버를 거쳐 알맹이를 받아 바로 내려받는다 — 회사 계정으로
+       들어가 있지 않은 창에서도 되게. 안 되면 드라이브 창으로 연다. */
+    if (f.올림 && f.drive) {
+      set중('받는 중…');
+      try {
+        const b = await 서버내려받기(f);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(b); a.download = f.name || '첨부';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+        set중('');
+      } catch (err) {
+        set중('');
+        if (f.u) window.open(f.u, '_blank', 'noopener');
+      }
+      return;
+    }
     if (!pages.length && f.u) { window.open(f.u, '_blank', 'noopener'); return; }
     if (!pages.length) { set중('담긴 쪽이 없습니다'); setTimeout(()=>set중(''), 2200); return; }
     const 민 = String(f.name).replace(/\.[a-z0-9]+$/i, '').replace(/[\\/:*?"<>|]/g, '');
@@ -403,10 +571,13 @@ function FileCard({ f, open, onOpen }) {
           <div className="flex items-center gap-1.5">
             <span className="shrink-0 rounded bg-ink-100 px-1 py-px text-[10px] font-bold text-ink-500">{f.label}</span>
             <span className="truncate text-[13px] font-bold" title={f.name}>{f.name}</span>
+            {!!f.올림 && !f.중 && <span className="shrink-0 rounded bg-brand-600 px-1 py-px text-[10px] font-bold text-white">올림</span>}
+            {!!f.중 && <span className="shrink-0 rounded bg-amber-500 px-1 py-px text-[10px] font-bold text-white">올리는 중…</span>}
+            {!!f.탈 && <span className="shrink-0 rounded bg-rose-600 px-1 py-px text-[10px] font-bold text-white">{f.탈}</span>}
           </div>
           <div className="truncate text-[11.5px] text-ink-400">
-            {쪽있나 ? f.n + '쪽' : (f.u ? '원본 파일' : (f.why || '쪽 없음'))}
-            {f.sz ? ' · ' + 크기글(f.sz) : ''}{f.at ? ' · ' + f.at : ''}{f.text ? ' · 원문 있음' : ''}
+            {f.올림 ? (확장자(f.name) || '파일') : (쪽있나 ? f.n + '쪽' : (f.u ? '원본 파일' : (f.why || '쪽 없음')))}
+            {f.sz ? ' · ' + 크기글(f.sz) : ''}{f.at ? ' · ' + f.at : ''}{f.by ? ' · ' + f.by : ''}{f.text ? ' · 원문 있음' : ''}
             {' · '}{쪽있나 ? '눌러서 미리보기' : (f.u ? '눌러서 새 창에서 열기' : '미리보기 없음')}
           </div>
         </button>
@@ -417,10 +588,16 @@ function FileCard({ f, open, onOpen }) {
             <Ic p={P.ext} cls="w-[16px] h-[16px]" />
           </a>
         )}
-        <button type="button" onClick={내려받기} title={쪽있나 ? '내려받기 — ' + f.n + '쪽' : '새 창에서 열기'}
+        <button type="button" onClick={내려받기} title={쪽있나 ? '내려받기 — ' + f.n + '쪽' : '내려받기'}
           className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-ink-50 hover:text-brand-600">
           <Ic p={P.dl} cls="w-[17px] h-[17px]" />
         </button>
+        {!!f.올림 && !f.중 && onDel && (
+          <button type="button" onClick={e=>{ e.stopPropagation(); onDel(f); }} title={'이 문서 빼기 — ' + f.name}
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-rose-50 hover:text-rose-600">
+            <Ic p={P.x} cls="w-[17px] h-[17px]" />
+          </button>
+        )}
         {중 && <span className="shrink-0 text-[10.5px] text-ink-400">{중}</span>}
       </div>
       {open && (
@@ -442,25 +619,18 @@ function FileCard({ f, open, onOpen }) {
     </div>
   );
 }
-function Drop({ icon, title, hint, accept, onFiles }) {
+function Drop({ icon, title, hint, accept, onFiles, id: 밖id }) {
   const [over, setOver] = useState(false);
-  const id = useMemo(() => 'up-' + Math.random().toString(36).slice(2, 8), []);
-  const 받기 = (fl) => {
-    [...fl].slice(0, 20).forEach(f => {
-      const r = new FileReader();
-      r.onload = () => onFiles({ c: f.name, d: r.result, size: f.size, type: f.type });
-      r.readAsDataURL(f);
-    });
-  };
+  const 쓸id = useMemo(() => 밖id || ('up-' + Math.random().toString(36).slice(2, 8)), [밖id]);
   return (
-    <label htmlFor={id}
+    <label htmlFor={쓸id}
       onDragOver={e=>{ e.preventDefault(); setOver(true); }}
       onDragLeave={()=>setOver(false)}
-      onDrop={e=>{ e.preventDefault(); setOver(false); 받기(e.dataTransfer.files); }}
+      onDrop={e=>{ e.preventDefault(); setOver(false); onFiles([...(e.dataTransfer.files || [])]); }}
       className={'block cursor-pointer rounded-xl border-2 border-dashed px-3 py-4 text-center transition '
         + (over ? 'border-brand-500 bg-brand-50' : 'border-ink-200 bg-white hover:border-ink-300 hover:bg-ink-50')}>
-      <input id={id} type="file" multiple accept={accept} className="hidden"
-        onChange={e=>{ 받기(e.target.files); e.target.value = ''; }} />
+      <input id={쓸id} type="file" multiple accept={accept} className="hidden"
+        onChange={e=>{ onFiles([...(e.target.files || [])]); e.target.value = ''; }} />
       <span className="mx-auto mb-1 grid h-8 w-8 place-items-center rounded-lg bg-ink-100 text-ink-500">
         <Ic p={icon} cls="w-[18px] h-[18px]" />
       </span>
@@ -472,7 +642,8 @@ function Drop({ icon, title, hint, accept, onFiles }) {
 }
 
 /* ── 상세 — 오른쪽에서 밀려 나오는 칸 ────────────────────── */
-function Detail({ c, onClose, onSave, late, 손댐 }) {
+function Detail({ c, onClose, onSave, late, 손댐, 올리기, 빼기첨부 }) {
+  const 본문 = useRef(null);
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState(null);
   const [big, setBig]   = useState(null);
@@ -481,7 +652,26 @@ function Detail({ c, onClose, onSave, late, 손댐 }) {
   const [완료창, set완료창] = useState(false);
   const [완료일, set완료일] = useState('');
   const [완료메모, set완료메모] = useState('');
-  useEffect(() => { setEdit(false); setDraft(null); setBig(null); set열린(-1); set완료창(false); }, [c && c.k]);
+  useEffect(() => {
+    setEdit(false); setDraft(null); setBig(null); set열린(-1); set완료창(false);
+    /* 다른 건을 열면 늘 맨 위부터 — 앞 건에서 내려 둔 자리가 남아 머리가 잘려 보이던 것 */
+    if (본문.current) 본문.current.scrollTop = 0;
+  }, [c && c.k]);
+  /* Ctrl+V — 복사해 둔 사진을 바로 올린다 (글 적는 칸에 있을 때는 그대로 둔다) */
+  useEffect(() => {
+    if (!c || !올리기) return;
+    const h = e => {
+      const ae = document.activeElement;
+      if (ae && (/^(INPUT|TEXTAREA)$/.test(ae.tagName) || ae.isContentEditable)) return;
+      const fl = [...((e.clipboardData && e.clipboardData.files) || [])]
+                 .filter(f => /^image\//.test(f.type || ''));
+      if (!fl.length) return;
+      e.preventDefault();
+      올리기(c, 'shot', fl);
+    };
+    window.addEventListener('paste', h);
+    return () => window.removeEventListener('paste', h);
+  }, [c && c.k, 올리기]);
   /* 지금 고치는 중인지 윗쪽에 알린다 — 서버에서 받아 온 것이 덮지 않게 (2026-12-07) */
   useEffect(() => {
     if (손댐) 손댐.current = !!c && (edit || !!draft || 완료창);
@@ -540,6 +730,7 @@ function Detail({ c, onClose, onSave, late, 손댐 }) {
     </div>
   );
   const 사진 = d.shots || [], 문서 = d.files || [];
+  const 올리는중 = 사진.filter(x=>x.중).length + 문서.filter(x=>x.중).length;
 
   return (
     <aside style={{ width: 넓게 ? 'min(1160px, 88vw)' : 'min(760px, 58vw)',
@@ -615,7 +806,7 @@ function Detail({ c, onClose, onSave, late, 손댐 }) {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+      <div ref={본문} className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-6">
         <section>
           <h3 className="mb-2 text-[12px] font-extrabold tracking-wide text-ink-400">처리 이력</h3>
           <div className="grid grid-cols-3 gap-2">
@@ -713,65 +904,65 @@ function Detail({ c, onClose, onSave, late, 손댐 }) {
         </section>
 
         <section className="mt-5">
-          <h3 className="mb-2 flex items-center gap-1.5 text-[12px] font-extrabold tracking-wide text-ink-400">
+          <h3 className="mb-2 flex flex-wrap items-center gap-1.5 text-[12px] font-extrabold tracking-wide text-ink-400">
             <Ic p={P.clip} cls="w-3.5 h-3.5" />첨부 자료
             <span className="font-semibold text-ink-300">사진 {사진.length} · 문서 {문서.length}</span>
+            {올리는중 > 0 && (
+              <span className="flex items-center gap-1 rounded bg-amber-50 px-1.5 py-px text-[11px] font-bold text-amber-700">
+                <span className="spin inline-block h-3 w-3 rounded-full border-2 border-amber-200 border-t-amber-600" />
+                올리는 중 {올리는중}개
+              </span>
+            )}
           </h3>
-          <div className="mb-1 flex items-center justify-between">
+
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
             <b className="text-[11.5px] font-extrabold text-ink-600">클레임 사진</b>
-            {사진.length > 0 && <span className="text-[11px] text-ink-400">누르면 크게 봅니다</span>}
+            <div className="flex items-center gap-2">
+              {사진.length > 0 && <span className="text-[11px] text-ink-400">누르면 크게 봅니다</span>}
+              <label className="flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-[11.5px] font-bold text-brand-700 transition hover:bg-brand-100">
+                <Ic p={P.photo} cls="w-3.5 h-3.5" />＋ 사진 업로드
+                <input type="file" multiple accept="image/*" className="hidden"
+                  onChange={e=>{ 올리기(c, 'shot', [...(e.target.files || [])]); e.target.value = ''; }} />
+              </label>
+            </div>
           </div>
-          {사진.length > 0
-            ? <Thumbs list={사진} onBig={setBig} />
-            : <p className="rounded-xl border border-dashed border-ink-200 px-3 py-3 text-center text-[12px] text-ink-400">올라온 사진이 없습니다.</p>}
-          {edit && 사진.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {사진.map((p,i) => (
-                <button key={i} onClick={()=>빼기('shots', i)} title="이 사진 빼기"
-                  className="flex items-center gap-1 rounded-lg border border-ink-200 px-1.5 py-0.5 text-[10.5px] text-ink-500 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700">
-                  <Ic p={P.x} cls="w-3 h-3" /><span className="max-w-[120px] truncate">{p.c}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {사진.length > 0 && <Thumbs list={사진} onBig={setBig} onDel={p=>빼기첨부(c, 'shot', p)} />}
+          <div className={사진.length ? 'mt-2' : ''}>
+            <Drop icon={P.photo} accept="image/*"
+              title={사진.length ? '사진 더 올리기' : '클레임 사진 올리기'}
+              hint="끌어다 놓거나 눌러서 고르세요 · Ctrl+V 로 붙여넣기도 됩니다 · jpg · png · webp · gif"
+              onFiles={fl=>올리기(c, 'shot', fl)} />
+          </div>
 
-          <div className="mb-1 mt-4"><b className="text-[11.5px] font-extrabold text-ink-600">제조사 대책서 · 문서</b></div>
-          {문서.length > 0 ? (
+          <div className="mb-1 mt-4 flex flex-wrap items-center justify-between gap-2">
+            <b className="text-[11.5px] font-extrabold text-ink-600">제조사 대책서 · 문서</b>
+            <label className="flex cursor-pointer items-center gap-1 rounded-lg border border-brand-200 bg-brand-50 px-2 py-1 text-[11.5px] font-bold text-brand-700 transition hover:bg-brand-100">
+              <Ic p={P.note} cls="w-3.5 h-3.5" />＋ 대책서 업로드
+              <input type="file" multiple className="hidden"
+                accept=".pdf,.xlsx,.xls,.xlsm,.doc,.docx,.ppt,.pptx,.hwp,.hwpx,.zip,.txt,.csv,image/*"
+                onChange={e=>{ 올리기(c, 'file', [...(e.target.files || [])]); e.target.value = ''; }} />
+            </label>
+          </div>
+          {문서.length > 0 && (
             <div className="space-y-1.5">
-              {문서.map((f,i) => <FileCard key={i} f={f} open={열린===i} onOpen={()=>set열린(열린===i?-1:i)} />)}
-            </div>
-          ) : <p className="rounded-xl border border-dashed border-ink-200 px-3 py-3 text-center text-[12px] text-ink-400">받은 대책서가 없습니다.</p>}
-          {edit && 문서.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
               {문서.map((f,i) => (
-                <button key={i} onClick={()=>빼기('files', i)} title="이 문서 빼기"
-                  className="flex items-center gap-1 rounded-lg border border-ink-200 px-1.5 py-0.5 text-[10.5px] text-ink-500 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700">
-                  <Ic p={P.x} cls="w-3 h-3" /><span className="max-w-[140px] truncate">{f.name}</span>
-                </button>
+                <FileCard key={f.id || i} f={f} open={열린===i} onOpen={()=>set열린(열린===i?-1:i)}
+                  onDel={x=>빼기첨부(c, 'file', x)} />
               ))}
             </div>
           )}
+          <div className={문서.length ? 'mt-2' : ''}>
+            <Drop icon={P.note}
+              accept=".pdf,.xlsx,.xls,.xlsm,.doc,.docx,.ppt,.pptx,.hwp,.hwpx,.zip,.txt,.csv,image/*"
+              title={문서.length ? '문서 더 올리기' : '제조사 대책서 올리기'}
+              hint="대책서 · 공문 · 성적서를 끌어다 놓거나 눌러서 고르세요 · pdf · xlsx · docx · pptx · hwp · zip (한 개 20MB 까지)"
+              onFiles={fl=>올리기(c, 'file', fl)} />
+          </div>
+          <p className="mt-2 text-[11px] leading-snug text-ink-400">
+            올린 자료는 공동 기록 서버에 담겨 다른 PC · 다른 브라우저 · 다른 주소에서도 그대로 보입니다.
+            ERP 에서 가져온 자료와 나란히 쌓이고, ERP · 관리대장 자료를 다시 받아도 지워지지 않습니다.
+          </p>
         </section>
-
-        {edit && (
-          <section className="mt-5 rounded-2xl border border-brand-200 bg-brand-50/50 px-3 py-3">
-            <h3 className="mb-2 text-[12px] font-extrabold tracking-wide text-brand-700">파일 올리기</h3>
-            <div className="space-y-2">
-              <Drop icon={P.photo} title="클레임 사진 올리기" accept="image/*"
-                hint="사진을 끌어다 놓거나 골라 주세요 · jpg · png · webp"
-                onFiles={f => 더하기('shots', { c: f.c, d: f.d })} />
-              <Drop icon={P.note} title="제조사 대책서 올리기" accept=".pdf,.doc,.docx,.xls,.xlsx,.hwp,image/*"
-                hint="대책서·공문·메일 자료를 끌어다 놓거나 골라 주세요"
-                onFiles={f => 더하기('files', {
-                  label: /대책|개선/.test(f.c) ? '재발방지대책서' : /공문/.test(f.c) ? '공문' : '문서',
-                  name: f.c, n: 1, pages: /^data:image/.test(f.d) ? [f.d] : [], text: '', 새것: true
-                })} />
-            </div>
-            <p className="mt-2 text-[11px] leading-snug text-ink-500">
-              ※ 시안이라 올린 파일은 이 화면에서만 보입니다. 실제 화면에서는 공동 기록 서버에 함께 올라갑니다.
-            </p>
-          </section>
-        )}
         <div className="h-4" />
       </div>
 
@@ -783,14 +974,16 @@ function Detail({ c, onClose, onSave, late, 손댐 }) {
             className="rounded-xl border border-ink-200 bg-white px-4 py-2 text-[13px] font-bold text-ink-600 transition hover:bg-ink-50">취소</button>
         </footer>
       ) : (
-        <footer className="border-t border-ink-100 px-6 py-3 text-[11.5px] text-ink-400">
-          처리내용과 첨부(사진 · 대책서)는 ERP 「부적합처리방안등록」에 적히고 붙어 있는 것을 그대로 가져왔습니다.
+        <footer className="border-t border-ink-100 px-6 py-3 text-[11.5px] leading-relaxed text-ink-400">
+          처리내용과 첨부는 ERP 「부적합처리방안등록」에 적히고 붙어 있는 것을 그대로 가져옵니다.
+          그 밖의 사진과 대책서는 이 화면에서 직접 올려 함께 관리할 수 있습니다 — 올린 것에는 <b className="font-bold text-brand-600">올림</b> 딱지가 붙습니다.
         </footer>
       )}
 
       {big && (
         <div onClick={()=>setBig(null)} className="fade-in fixed inset-0 z-50 flex flex-col items-center justify-center bg-ink-900/80 p-6">
-          <img src={big.d} alt={big.c} className="max-h-[82vh] max-w-full rounded-xl bg-white" />
+          <img src={big.d} alt={big.c} data-drive={big.drive || ''} onError={그림실패}
+            className="max-h-[82vh] max-w-full rounded-xl bg-white" />
           <p className="mt-2 max-w-full truncate text-[12px] text-white/90">{big.c}</p>
           <span className="mt-1 text-[11px] text-white/50">아무 데나 누르면 닫힙니다 (Esc)</span>
         </div>
@@ -844,6 +1037,118 @@ function App() {
     try { localStorage.setItem(고침방, JSON.stringify(edits)); } catch (e) {}
   }, [edits]);
 
+  /* 올린 사진·대책서 — 클레임 번호로만 묶여 서버에 있다. edits 와 따로 둔다.
+     그래서 ERP·관리대장 자료를 다시 깔아도, 고친 값을 모두 지워도 그대로 남는다. */
+  const [첨부, set첨부] = useState({});
+  const 첨부겹 = useRef({});                 /* 올리는 중인 것 — 서버에서 온 것 위에 얹는다 */
+
+  const 첨부칠 = () => set첨부(p => Object.assign({}, p));   /* 다시 그리기 */
+
+  const 첨부받기 = (rows) => {
+    const 온것 = 파일묶기(rows);
+    /* 서버가 이미 아는 것은 겹쳐 두었던 데서 걷는다 — 한꺼번에 비우면
+       같은 때에 올리던 다른 파일이 사라진다 */
+    const 서버가안다 = {};
+    (rows || []).forEach(r => { 서버가안다[r.id] = 1; });
+    Object.keys(첨부겹.current).forEach(no => {
+      const 겹 = 첨부겹.current[no];
+      ['shots', 'files'].forEach(갈 => { 겹[갈] = (겹[갈] || []).filter(x => !서버가안다[x.id]); });
+      if (!겹.shots.length && !겹.files.length) delete 첨부겹.current[no];
+    });
+    set첨부(() => {
+      const q = {};
+      Object.keys(온것).forEach(no => { q[no] = { shots: 온것[no].shots.slice(), files: 온것[no].files.slice() }; });
+      /* 아직 올라가는 중이거나 서버 줄이 아직 안 보이는 것은 그대로 얹어 둔다 */
+      Object.keys(첨부겹.current).forEach(no => {
+        const 겹 = 첨부겹.current[no];
+        const 칸 = q[no] = q[no] || { shots: [], files: [] };
+        ['shots', 'files'].forEach(갈 => {
+          (겹[갈] || []).forEach(x => { if (!칸[갈].some(y => y.id === x.id)) 칸[갈].push(x); });
+        });
+      });
+      return q;
+    });
+  };
+
+  /* 올리기 — 사진은 줄이고, 서버(구글 드라이브)에 담은 뒤 바로 다시 받아 온다 */
+  const 첨부올리기 = React.useCallback(async (c, 갈래, fl) => {
+    const no = 편키(c);
+    if (!no || !fl || !fl.length) return;
+    const 사진인가 = 갈래 === 'shot';
+    const 칸 = 사진인가 ? 'shots' : 'files';
+    const 막힌 = [];
+    for (const f of fl) {
+      if (사진인가 && !/^image\//.test(f.type || '') && !사진꼴.test(f.name || '')) {
+        막힌.push(f.name + ' — 사진이 아닙니다'); continue;
+      }
+      if (!사진인가 && !문서꼴.test(f.name || '')) {
+        막힌.push(f.name + ' — 올릴 수 없는 꼴입니다'); continue;
+      }
+      if (사진인가 && f.size > 사진한도) { 막힌.push(f.name + ' — 사진이 너무 큽니다 (40MB 넘음)'); continue; }
+      if (!사진인가 && f.size > 문서한도) { 막힌.push(f.name + ' — 문서가 너무 큽니다 (20MB 넘음)'); continue; }
+
+      const id = 파일열쇠();
+      let 몸 = f, 꼴 = f.type || 'application/octet-stream', 이름 = f.name || '첨부';
+      if (사진인가) {
+        try {
+          const 작 = await 사진줄이기(f);
+          if (작) { 몸 = 작; 꼴 = 'image/jpeg'; 이름 = String(이름).replace(/\.[a-z0-9]+$/i, '') + '.jpg'; }
+        } catch (e) {}
+      }
+      const 지금 = 오늘문자();
+      const 미리 = 사진인가
+        ? { id, c: 이름, d: URL.createObjectURL(몸), drive: '', type: 꼴, sz: 몸.size, at: 지금, 올림: 1, 중: 1 }
+        : { id, label: 딱지(이름), name: 이름, drive: '', type: 꼴, sz: 몸.size, at: 지금,
+            n: 0, pages: [], u: '', 올림: 1, 중: 1 };
+      const 겹 = 첨부겹.current[no] = 첨부겹.current[no] || { shots: [], files: [] };
+      겹[칸].push(미리);
+      set첨부(p => {
+        const q = Object.assign({}, p);
+        const 통 = q[no] = { shots: ((p[no] || {}).shots || []).slice(), files: ((p[no] || {}).files || []).slice() };
+        통[칸] = 통[칸].concat([미리]);
+        return q;
+      });
+
+      try {
+        const b64 = await 밑글자(몸);
+        await srvFilePut({ id, bag: FBAG(no, 갈래), name: 이름, type: 꼴, size: 몸.size, pg: '', b64 });
+        미리.중 = 0;
+        첨부칠();
+      } catch (err) {
+        미리.중 = 0; 미리.탈 = '못 올림';
+        첨부칠();
+        막힌.push(이름 + ' — ' + (err && err.message ? err.message : '서버에 못 올렸습니다'));
+      }
+    }
+    if (막힌.length) alert('올리지 못한 것이 있습니다.\n\n· ' + 막힌.join('\n· '));
+    /* 서버에서 드라이브 주소를 받아 와 바꿔 끼운다 */
+    srvPull().then(r => 첨부받기(r.파일)).catch(() => {});
+  }, []);
+
+  /* 빼기 — 서버에서 지우고(드라이브 보관함으로 간다) 화면에서도 뺀다 */
+  const 첨부빼기 = React.useCallback(async (c, 갈래, x) => {
+    const no = 편키(c);
+    const 이름 = 갈래 === 'shot' ? (x.c || '사진') : (x.name || '문서');
+    if (!confirm('「' + 이름 + '」 을(를) 뺍니다.\n이 건을 보는 모든 사람의 화면에서 사라집니다. 괜찮습니까?')) return;
+    const 칸 = 갈래 === 'shot' ? 'shots' : 'files';
+    set첨부(p => {
+      const q = Object.assign({}, p);
+      if (!q[no]) return p;
+      q[no] = { shots: (q[no].shots || []).slice(), files: (q[no].files || []).slice() };
+      q[no][칸] = q[no][칸].filter(y => y.id !== x.id);
+      return q;
+    });
+    const 겹 = 첨부겹.current[no];
+    if (겹) 겹[칸] = (겹[칸] || []).filter(y => y.id !== x.id);
+    try {
+      await srvFilePut({ id: x.id, bag: FBAG(no, 갈래), name: 이름, type: x.type || '',
+                         size: x.sz || 0, pg: '', drive: x.drive || '', gone: 1 });
+    } catch (err) {
+      alert('서버에서 빼지 못했습니다 — ' + (err && err.message ? err.message : '') + '\n잠시 뒤 다시 해 주세요.');
+      srvPull().then(r => 첨부받기(r.파일)).catch(() => {});
+    }
+  }, []);
+
   /* 서버와 맞추기 — 들어올 때 서버 것을 먼저 받아 겹치고, 고칠 때마다 올린다 */
   const [서버, set서버] = useState({ 말: '서버와 맞추는 중…', 나쁨: false });
   const 올린것 = useRef(null);        /* 마지막으로 서버와 같아진 모습 */
@@ -862,6 +1167,7 @@ function App() {
         올린것.current = JSON.stringify(q);     /* 받아온 것은 다시 올리지 않는다 */
         return q;
       });
+      첨부받기(r.파일);
       set서버({ 말: '함께 보는 중 · ' + 때글(r.at) + ' 받음', 나쁨: false });
       아직.current = false;
     }).catch(e => {
@@ -922,6 +1228,7 @@ function App() {
           올린것.current = JSON.stringify(q);
           return q;
         });
+        첨부받기(r.파일);
         set서버(x => x.나쁨 ? { 말: '함께 보는 중 · ' + 때글(r.at), 나쁨: false } : x);
       }).catch(() => {});
     }, 30000);
@@ -936,14 +1243,24 @@ function App() {
   const 늦음 = c => c.st === '진행' && c.late != null && c.late > lateDays;
 
   /* 기간·품목만 건 바탕 — 홈·전체현황·리포트가 쓴다 */
+  /* ERP·관리대장에서 온 첨부 뒤에 올린 것을 덧붙인다 — 덮지 않고 나란히 둔다 */
+  const 첨부얹기 = React.useCallback((c) => {
+    const u = 첨부[편키(c)];
+    if (!u || (!(u.shots || []).length && !(u.files || []).length)) return c;
+    return Object.assign({}, c, {
+      shots: (c.shots || []).concat(u.shots || []),
+      files: (c.files || []).concat(u.files || [])
+    });
+  }, [첨부]);
+
   const 바탕 = useMemo(() => {
-    return DATA.map(c => edits[편키(c)] ? Object.assign({}, c, edits[편키(c)]) : c).filter(c => {
+    return DATA.map(c => 첨부얹기(edits[편키(c)] ? Object.assign({}, c, edits[편키(c)]) : c)).filter(c => {
       if (cat !== 'all' && c.cat !== cat) return false;
       if (from && (!c.first || ym(c.first) < from)) return false;
       if (to   && (!c.first || ym(c.first) > to)) return false;
       return true;
     });
-  }, [cat, from, to, edits]);
+  }, [cat, from, to, edits, 첨부얹기]);
 
   /* 목록 쪽 — 바탕 위에 거르개를 더 건다 */
   const list = useMemo(() => {
@@ -1061,7 +1378,7 @@ function App() {
   }, []);
 
   const 바닥 = openK ? DATA.filter(c => c.k === openK)[0] : null;
-  const open = 바닥 ? (edits[편키(바닥)] ? Object.assign({}, 바닥, edits[편키(바닥)]) : 바닥) : null;
+  const open = 바닥 ? 첨부얹기(edits[편키(바닥)] ? Object.assign({}, 바닥, edits[편키(바닥)]) : 바닥) : null;
   const 저장하기 = (c, patch) => setEdits(p => Object.assign({}, p,
     { [편키(c)]: Object.assign({}, p[편키(c)], patch) }));
 
@@ -1730,6 +2047,8 @@ function App() {
                   ['기간', '2023-01 ~ 2026-11'], ['제조사', nf(new Set(DATA.map(c=>c.co)).size) + '개사'],
                   ['클레임 사진', nf(DATA.reduce((n,c)=>n+(c.shots||[]).length,0)) + '장'],
                   ['대책서·문서', nf(DATA.reduce((n,c)=>n+(c.files||[]).length,0)) + '개'],
+                  ['화면에서 올린 사진', nf(Object.keys(첨부).reduce((n,k)=>n+(첨부[k].shots||[]).length,0)) + '장'],
+                  ['화면에서 올린 문서', nf(Object.keys(첨부).reduce((n,k)=>n+(첨부[k].files||[]).length,0)) + '개'],
                   ['화면에서 고친 건', nf(Object.keys(edits).length) + '건']].map(([t,v]) => (
                   <div key={t} className="flex justify-between border-b border-ink-100 py-1.5">
                     <dt className="text-[12.5px] text-ink-500">{t}</dt>
@@ -1741,7 +2060,7 @@ function App() {
                 ※ 자료는 두 곳에서만 가져옵니다 — <b>사후</b>는 ERP「부적합처리방안조회」, <b>사전</b>은
                 관리품 관리대장의 적부판정 부적합·특채. 처리 내용과 첨부(사진·문서)는 ERP「부적합처리방안등록」에
                 적히고 붙어 있는 것이고, 상태는 접수·회신 날짜와 ERP 진행값으로 지은 것입니다.
-                화면에서 고친 내용과 올린 파일은 이 브라우저에만 남습니다.
+                화면에서 고친 내용과 올린 사진·대책서는 공동 기록 서버에 담겨 다른 PC 에서도 그대로 보입니다.
               </p>
             </Card>
           </div>
@@ -1759,7 +2078,8 @@ function App() {
           setOpenK(null);
         }}
         className="fade-in fixed inset-0 z-30 bg-ink-900/10" />}
-      <Detail c={open} onClose={()=>setOpenK(null)} onSave={저장하기} late={lateDays} 손댐={편집중} />
+      <Detail c={open} onClose={()=>setOpenK(null)} onSave={저장하기} late={lateDays} 손댐={편집중}
+        올리기={첨부올리기} 빼기첨부={첨부빼기} />
     </div>
   );
 }
