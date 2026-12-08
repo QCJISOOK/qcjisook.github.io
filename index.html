@@ -4855,6 +4855,141 @@ const ADOC_FORM = {
   ]}
 };
 
+
+/* ── 원본 양식에 그대로 넣기 위한 잔손질 (2026-12-08) ──────────────
+   대상품목은 「… ) / …」 로 이어 붙은 한 줄을 품목마다 한 줄로 끊는다.
+   코드번호가 줄 가운데서 쪼개지지 않게 화면·PDF 는 keep-all 로 둔다. */
+function aItemLines(s){
+  s = String(s == null ? "" : s).replace(/\r/g, "").trim();
+  if(!s) return "";
+  const out = [];
+  (s.indexOf("\n") >= 0 ? s.split("\n") : [s]).forEach(function(p){
+    const bits = p.split(/\)\s*\/\s*/);
+    bits.forEach(function(x, i){
+      const t = ((i < bits.length - 1) ? x + ")" : x)
+        .replace(/^[\s\-\u00b7\u2022]+/, "").replace(/\s+/g, " ").trim();
+      if(t) out.push(t);
+    });
+  });
+  return out.join("\n");
+}
+
+/* 제조소 소재지 — 방문일정의 장소에서 가져온다. 「업체 — 주소」 꼴이면 주소만 */
+function aSiteAddr(key){
+  let p = "";
+  try { p = String(((typeof visitPlan !== "undefined" ? visitPlan : {})[key] || {}).place || "").trim(); } catch(e){}
+  if(!p) return "";
+  const m = p.split(/\s*[\u2014\u2013]\s*/);
+  return (m.length > 1 ? m.slice(1).join(" \u2014 ") : p).trim();
+}
+
+/* 확인서 「결과」 — 원본 문서에서 뽑아 둔 것을 양식 꼴로 엮는다 */
+function aResultSeed(key){
+  let src = [];
+  try { src = (typeof confirmResult !== "undefined" ? confirmResult : {})[key] || []; } catch(e){}
+  if(!src.length) return "";
+  return src.map(function(g, gi){
+    return (gi + 1) + ". " + String(g.sec || "").trim() + "\n"
+      + (g.items || []).map(function(it, i){
+          return "   " + (i + 1) + ") " + String(it.t || "").trim()
+            + (it.v ? " " + it.v : "")
+            + (it.note ? "\n      " + String(it.note).trim() : "");
+        }).join("\n");
+  }).join("\n\n");
+}
+
+/* 확인서 「개선 지적 사항」 — 원본에서 뽑아 둔 것을 목록 꼴로.
+   손으로 등록한 것이 하나도 없을 때만 쓰인다(seed:1 로 표시해 둔다). */
+function aFixSeed(key){
+  let src = [];
+  try { src = (typeof issueDirect !== "undefined" ? issueDirect : {})[key] || []; } catch(e){}
+  const out = [];
+  /* 원본을 뽑을 때 「 / 」 로 끊긴 자리를 되붙인다 — 「… (11」 + 「20 …)」 꼴 */
+  const jjakOK = function(t){
+    return (String(t).match(/\(/g) || []).length <= (String(t).match(/\)/g) || []).length;
+  };
+  src.forEach(function(g){
+    (g.items || []).forEach(function(it){
+      let t = String(it.t || "").trim();
+      const sub = (it.sub || []).map(function(x){ return String(x).trim(); }).filter(Boolean);
+      while(!jjakOK(t) && sub.length && sub[0].indexOf(")") >= 0){ t = t + "/" + sub.shift(); }
+      out.push({ id: "", seed: 1, cat: String(g.sec || "품질 업무 관련"),
+                 title: t, now: sub.join("\n"), ask: "", done: "" });
+    });
+  });
+  return out;
+}
+
+/* 세 문서가 **함께 쓰는** 지적사항 한 벌.
+   손으로 적은 것(cfF) → 옛 개선지시서 칸(ciF) → 원본에서 뽑아 둔 것, 차례로 고른다. */
+function aFixAll(key){
+  const mine = aDocList(key, "cfF");
+  if(mine.length) return mine;
+  const old = aDocList(key, "ciF");
+  if(old.length) return old;
+  return aFixSeed(key);
+}
+function aFixIsSeed(key){
+  return !aDocList(key, "cfF").length && !aDocList(key, "ciF").length && aFixSeed(key).length > 0;
+}
+/* 구분끼리 묶어 번호를 매긴다 — 목록이 아직 곳간에 없을 때도 쓴다 */
+function aFixGroups(key){
+  const out = [], seen = {};
+  aFixAll(key).forEach(function(it){
+    const c = it.cat || "기타";
+    let g = seen[c];
+    if(!g){ g = seen[c] = { cat: c, items: [] }; out.push(g); }
+    g.items.push(it);
+  });
+  return out;
+}
+/* 양식 글 — 확인서 [개선 지적 사항] · 개선지시서 [2. 개선 사항] 이 함께 쓴다 */
+function aFixText(key){
+  return aFixGroups(key).map(function(g, gi){
+    return (gi + 1) + ". " + g.cat + "\n"
+      + g.items.map(function(it, i){
+          const L = [" " + (i + 1) + ") " + String(it.title || "").trim()];
+          const pre = function(t, v){
+            v = String(v == null ? "" : v).trim();
+            if(!v) return "";
+            const head = " - " + t + ": ";
+            return head + v.split("\n").join("\n" + " ".repeat(head.length));
+          };
+          const a = pre("현황", it.now), b = pre("요청", it.ask);
+          if(a) L.push(a);
+          if(b) L.push(b);
+          return L.join("\n");
+        }).join("\n\n");
+  }).join("\n\n");
+}
+/* 평가서 왼쪽 칸 — 번호만 매긴 한 줄 요약 */
+function aFixBrief(key){
+  let n = 0;
+  return aFixGroups(key).map(function(g){
+    return g.items.map(function(it){ return (++n) + ") " + String(it.title || "").trim(); }).join("\n");
+  }).join("\n");
+}
+/* 평가서 오른쪽 칸 — 개선 조치 결과 */
+function aFixDone(key){
+  let n = 0;
+  return aFixGroups(key).map(function(g){
+    return g.items.map(function(it){
+      return (++n) + ") " + (String(it.done || "").trim() || "—");
+    }).join("\n");
+  }).join("\n");
+}
+/* 1:1 로 짝지은 벌 — 평가서가 쓴다 */
+function aFixPairs(key){
+  const out = [];
+  let n = 0;
+  aFixGroups(key).forEach(function(g){
+    g.items.forEach(function(it){
+      out.push({ n: ++n, cat: g.cat, it: it });
+    });
+  });
+  return out;
+}
+
 /* 카드에 이미 있는 것은 미리 채워 준다 */
 function aDocSeed(key, sec, k){
   const co = String(key).split("|")[2] || "";
@@ -4867,24 +5002,28 @@ function aDocSeed(key, sec, k){
     if(k === "at") return at;
     if(k === "auditee") return m.auditee || "";
     if(k === "auditor") return m.auditor || "";
+    if(k === "addr") return aSiteAddr(key);
+    if(k === "result") return aResultSeed(key);
     if(k === "items"){
-      /* 양식은 「- 품명/로트/기한」 을 한 줄에 하나씩 적는다 */
-      if(m.target) return String(m.target).split(" \u00b7 ").map(function(s){
-        return "- " + s.split(" / ").join("/");
-      }).join("\n");
+      /* 원본 양식은 품목을 **한 건당 한 줄**로 적는다 (2026-12-08) */
+      if(m.target) return aItemLines(m.target);
       const dk = (typeof docCheck !== "undefined" && docCheck[key]) || {};
       return (dk.items || []).map(function(x){
-        return "- " + x.name + "/" + x.lot + "/" + x.exp;
+        return x.name + " (Lot No. : " + x.lot + " / 코드 : " + x.code + ")";
       }).join("\n");
     }
-    if(k === "wRole") return "담당";
+    if(k === "wRole") return "팀 원";
+    if(k === "wName") return aWriterName();
+    if(k === "aAt") return aNoteBag(key, "cf").wAt || "";
     if(k === "aRole") return "책임판매관리자";
     if(k === "aName") return "김태웅";          /* 책임판매관리자는 김태웅 — 고쳐 적으면 그대로 따릅니다 */
     return "";
   }
   if(sec === "ci"){
     if(k === "co") return co;
-    if(k === "at") return at;
+    if(k === "at") return aDocVal(key, "cf", "wAt") || at;
+    if(k === "wAt") return aDocVal(key, "cf", "wAt");
+    if(k === "wName") return aWriterName();
     if(k === "seller") return "㈜올리브인터내셔널";
     if(k === "mName") return "김태웅";
     return "";
@@ -4892,12 +5031,24 @@ function aDocSeed(key, sec, k){
   if(sec === "er"){
     if(k === "co" || k === "site") return co;
     if(k === "at") return at;
+    if(k === "addr") return aSiteAddr(key);
+    if(k === "wName") return aWriterName();
     if(k === "items") return aDocSeed(key, "cf", "items");
     if(k === "result") return "상기 개선지시사항에 대하여 모두 적절하게 개선이 된 것을 확인하였습니다.";
     if(k === "mName") return "김태웅";
     return "";
   }
   return "";
+}
+/* 작성자 성명은 매번 같은 사람이다 — 마지막에 적은 이름을 기억해 둔다 */
+const AW_WHO = "oi-audit-writer";
+function aWriterName(){
+  try { return localStorage.getItem(AW_WHO) || ""; } catch(e){ return ""; }
+}
+function aWriterSet(v){
+  v = String(v || "").trim();
+  if(!v) return;
+  try { localStorage.setItem(AW_WHO, v); } catch(e){}
 }
 function aDocVal(key, sec, k){
   const bag = aNoteBag(key, sec);
@@ -5336,10 +5487,13 @@ const ADOC_ITEM = {
   cfR: { on:"cf", title:"결과", add:"결과 등록", pic:0, cats:ADOC_CAT.r,
          f:[ {k:"text", t:"내용", ta:3, req:1, ph:"예) CGMP 매뉴얼 제·개정 및 이력 관리 상태 양호"},
              {k:"ok",   t:"판정", sel:["양호","보통","미흡"]} ] },
-  cfF: { on:"cf", title:"개선 지적 사항", add:"지적사항 등록", pic:0, cats:ADOC_CAT.f,
+  cfF: { on:"cf", title:"개선 지적 사항 · 조치 결과", add:"지적사항 등록", cats:ADOC_CAT.f,
+         picg:[ {k:"f", t:"지적 현장 사진"}, {k:"a", t:"개선 완료 사진"} ],
          f:[ {k:"title", t:"제목", req:1, ph:"예) 클레임이력에 대해 현장 전파 강화"},
              {k:"now",   t:"현황", ta:3, req:1, ph:"무엇이 문제인지 — 사례가 있으면 함께"},
-             {k:"ask",   t:"요청", ta:3, req:1, ph:"무엇을 해 달라는지"} ] },
+             {k:"ask",   t:"요청", ta:3, req:1, ph:"무엇을 해 달라는지"},
+             {k:"done",  t:"개선 조치 결과", ta:3, er:1,
+              ph:"제조사가 어떻게 고쳤는지 — 평가서 오른쪽 [개선사항] 칸에 들어갑니다"} ] },
   crS: { on:"cr", title:"지적사항 일람표", add:"지적사항 등록", sheet:1, catT:"평가항목",
          cats:["품질 업무 관련","생산 현장 관련","검사 관련","설비 관련","위생 관련","문서 관련","기타"],
          f:[ {k:"find", t:"지적사항", ta:4, req:1, ph:"예) 입고자재 스티커 도병표(관리번호 · 제조기록이 유기입)\n- 사례 : …"},
@@ -5506,10 +5660,23 @@ function aDocListHTML(key, sec){
            : '<div class="ai-none">업체가 보낸 개선결과서를 보고 <b>＋ ' + esc(D.add) + '</b> 으로 한 건씩 적습니다.</div>')
       + '</div>';
   }
+  const 사진칸 = function(it){
+    const gs = aPicGroups(D);
+    if(!gs.length) return "";
+    const box = gs.map(function(g){
+      const ps = aPicOf(aPicBagOf(D, key, sec, it.id, g.k));
+      if(!ps.length) return "";
+      return '<div class="ai-pg"><i>' + esc(g.t) + '</i><div class="ai-pics">'
+        + ps.map(function(p){
+            return '<img src="' + (p.url || "") + '" alt="' + esc(p.name) + '" loading="lazy" />';
+          }).join("")
+        + '</div></div>';
+    }).join("");
+    return box ? '<div class="ai-pgs">' + box + '</div>' : "";
+  };
   const rows = groups.map(function(g, gi){
     return '<div class="ai-g"><div class="ai-gh">' + (gi + 1) + '. ' + esc(g.cat) + '</div>'
       + g.items.map(function(it, i){
-          const pics = D.pic ? aPicOf(key + "::" + sec + "::" + it.id) : [];
           return '<div class="ai-i" data-aiid="' + esc(it.id) + '">'
             + '<div class="ai-n">' + (i + 1) + ')</div>'
             + '<div class="ai-b">'
@@ -5518,13 +5685,16 @@ function aDocListHTML(key, sec){
                     + (it.ok ? '<span class="ai-ok ' + (it.ok === "미흡" ? "bad" : "good") + '">' + esc(it.ok) + '</span>' : "")
                     + '</div>'
                   : '<div class="ai-t">' + esc(it.title || "") + '</div>'
-                    + '<div class="ai-l"><i>현황</i><span>' + esc(it.now || "") + '</span></div>'
-                    + '<div class="ai-l"><i>요청</i><span>' + esc(it.ask || "") + '</span></div>')
-            +   (pics.length
-                  ? '<div class="ai-pics">' + pics.map(function(p){
-                      return '<img src="' + (p.url || "") + '" alt="' + esc(p.name) + '" loading="lazy" />';
-                    }).join("") + '</div>'
-                  : "")
+                    + '<div class="ai-two">'
+                    +   '<div class="ai-c"><b class="ai-ch">지적 내용 <u>확인서 · 지시서 · 평가서(좌)</u></b>'
+                    +     '<div class="ai-l"><i>현황</i><span>' + esc(it.now || "") + '</span></div>'
+                    +     '<div class="ai-l"><i>요청</i><span>' + esc(it.ask || "") + '</span></div></div>'
+                    +   '<div class="ai-c"><b class="ai-ch done">개선 조치 결과 <u>평가서(우)</u></b>'
+                    +     '<div class="ai-l"><i>결과</i><span>'
+                    +       (String(it.done || "").trim() ? esc(it.done) : '<em class="ai-no">아직 안 적음</em>')
+                    +     '</span></div></div>'
+                    + '</div>')
+            +   사진칸(it)
             + '</div>'
             + '<div class="ai-x">'
             +   '<button type="button" class="ai-e" data-aiedit="' + esc(key) + '||' + sec + '||' + esc(it.id) + '">수정</button>'
@@ -5534,16 +5704,89 @@ function aDocListHTML(key, sec){
       + '</div>';
   }).join("");
 
+  /* 아직 등록 전이면 원본 문서에서 뽑아 둔 것을 미리 보여 준다 */
+  let 씨앗 = "";
+  if(sec === "cfF" && !n){
+    const sd = aFixSeed(key);
+    if(sd.length){
+      씨앗 = '<div class="ai-seed"><div class="ai-sh">원본 확인서에서 읽어 온 지적 사항 <b>' + sd.length + '건</b>'
+        + ' — 이대로 확인서·지시서·평가서에 실립니다. 고치려면 아래 단추로 불러오세요.</div>'
+        + sd.map(function(it, i){
+            return '<div class="ai-si"><span>' + (i + 1) + ')</span><div><b>' + esc(it.title) + '</b>'
+              + (it.now ? '<p>' + esc(it.now) + '</p>' : "") + '</div></div>';
+          }).join("")
+        + '</div>';
+    }
+  }
+
   return '<div class="ailist" data-aikey="' + esc(key) + '" data-aisec="' + sec + '">'
     + '<div class="ai-hd"><b>' + esc(D.title) + '</b>'
-    +   '<span class="ai-cnt">' + (n ? n + '건' : '아직 없음') + '</span>'
+    +   '<span class="ai-cnt">' + (n ? n + '건' : (sec === "cfF" && aFixSeed(key).length ? '원본 ' + aFixSeed(key).length + '건' : '아직 없음')) + '</span>'
     +   (sec === "ciF"
           ? '<button type="button" class="ai-copy" data-aicopy="' + esc(key) + '">확인서 지적사항 가져오기</button>' : "")
+    +   (sec === "cfF" && !n && aFixSeed(key).length
+          ? '<button type="button" class="ai-copy" data-aiseed="' + esc(key) + '">원본 지적사항 ' + aFixSeed(key).length + '건 불러오기</button>' : "")
+    +   (sec === "cfF"
+          ? '<button type="button" class="ai-copy" data-aipullev="' + esc(key) + '">3. 현장평가 지적사항 불러오기</button>' : "")
     +   '<button type="button" class="ai-add" data-aiadd="' + esc(key) + '||' + sec + '">＋ ' + esc(D.add) + '</button>'
     + '</div>'
-    + (n ? rows : '<div class="ai-none">아직 등록한 ' + esc(D.title) + ' 이 없습니다. 오른쪽 <b>＋ ' + esc(D.add) + '</b> 을 눌러 한 건씩 등록합니다.</div>')
+    + (n ? rows : (씨앗 || '<div class="ai-none">아직 등록한 ' + esc(D.title) + ' 이 없습니다. 오른쪽 <b>＋ ' + esc(D.add) + '</b> 을 눌러 한 건씩 등록합니다.</div>'))
     + '</div>';
 }
+
+/* 원본에서 읽어 온 지적사항을 곳간으로 옮긴다 — 그래야 고칠 수 있다 */
+function aFixTake(key, list){
+  if(!list || !list.length) return 0;
+  const box = aDocList(key, "cfF");
+  let n = 0;
+  list.forEach(function(x){
+    const t = String(x.title || "").trim();
+    if(!t) return;
+    if(box.some(function(y){ return String(y.title || "").trim() === t; })) return;
+    box.push({ id: "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+               cat: x.cat || "품질 업무 관련", title: t,
+               now: String(x.now || ""), ask: String(x.ask || ""), done: String(x.done || "") });
+    n++;
+  });
+  if(n){ aNoteSave(); aRefresh(key); }
+  return n;
+}
+/* 3. 현장평가에서 적어 둔 「개선 지적 사항」 칸을 그대로 가져온다 */
+function aFixFromEval(key){
+  let r = null;
+  try { r = aEvalSum(key); } catch(e){ return []; }
+  if(!r) return [];
+  const out = [];
+  (r.items || []).forEach(function(it, i){
+    const cell = (r.ev || {})[i] || {};
+    const txt = String(cell.n2 || cell.n || "").trim();
+    if(!txt) return;
+    const L = txt.split("\n");
+    out.push({ cat: /생산|작업|설비|위생|현장|5S/.test(String(it.c || "")) ? "생산 현장 관련" : "품질 업무 관련",
+               title: L[0].trim(), now: L.slice(1).join("\n").trim(), ask: "", done: "" });
+  });
+  return out;
+}
+document.addEventListener("click", function(e){
+  const b1 = e.target.closest && e.target.closest("[data-aiseed]");
+  if(b1){
+    e.preventDefault(); e.stopPropagation();
+    const k = b1.dataset.aiseed;
+    const n = aFixTake(k, aFixSeed(k));
+    alert(n ? ("원본 지적사항 " + n + "건을 불러왔습니다. 이제 고치거나 사진을 붙일 수 있습니다.")
+            : "새로 불러올 것이 없습니다.");
+    return;
+  }
+  const b2 = e.target.closest && e.target.closest("[data-aipullev]");
+  if(b2){
+    e.preventDefault(); e.stopPropagation();
+    const k = b2.dataset.aipullev;
+    const got = aFixFromEval(k);
+    if(!got.length){ alert("3. 현장평가의 「개선 지적 사항」 칸에 적힌 것이 없습니다."); return; }
+    const n = aFixTake(k, got);
+    alert(n ? ("현장평가에서 " + n + "건을 가져왔습니다.") : "이미 모두 들어와 있습니다.");
+  }
+}, true);
 
 /* ── 등록 창 ── */
 function aDocOpen(key, sec, id){
@@ -5802,7 +6045,10 @@ function aDocFieldHTML(key, sec, f){
   const grab = f.from
     ? '<button type="button" class="adoc-grab" data-adocgrab="' + esc(f.from) + '::' + id + '">확인서의 개선 지적 사항 가져오기</button>'
     : "";
-  return '<label class="adoc-f w-' + f.w + '"><span class="adoc-t">' + esc(f.t) + grab + '</span>' + inp + '</label>';
+  const side = f.btn || "";
+  const hint = f.hint ? '<em class="adoc-h">' + esc(f.hint) + '</em>' : "";
+  return '<label class="adoc-f w-' + f.w + '"><span class="adoc-t">' + esc(f.t) + hint + grab + side + '</span>'
+    + inp + '</label>';
 }
 
 function aDocPicHTML_unused(key, sec){
@@ -5840,34 +6086,106 @@ function aDocBodyHTML(key, sec){
   return '<div class="adoc-grid">' + F.fields.map(function(f){ return aDocFieldHTML(key, sec, f); }).join("") + '</div>'
     + t.lists.map(function(x){ return aDocListHTML(key, x); }).join("");
 }
-/* 적는 자리 셋을 한 토글에 담는다 */
+/* ── 적는 자리 — ① 기본 정보 → ② 감사 결과 → ③ 지적·조치 → ④ 결재 (2026-12-08)
+   문서 배지로 「이 칸이 어느 서류에 실리는지」 를 그 자리에서 알려 준다. */
+function awBadge(list){
+  return '<span class="aw-bd">' + list.map(function(x){ return '<i class="d-' + x[0] + '">' + x[1] + '</i>'; }).join("") + '</span>';
+}
+const AW_D = { cf:["c","확인서"], ci:["i","지시서"], er:["e","평가서"] };
+function awF(key, sec, k, over){
+  const F = (ADOC_FORM[sec].fields.filter(function(f){ return f.k === k; })[0]);
+  if(!F) return "";
+  const g = {};
+  Object.keys(F).forEach(function(x){ g[x] = F[x]; });
+  Object.keys(over || {}).forEach(function(x){ g[x] = over[x]; });
+  return aDocFieldHTML(key, sec, g);
+}
+function awSec(no, title, docs, body, note){
+  return '<section class="aw-s">'
+    + '<h4 class="aw-sh"><b>' + no + '</b>' + esc(title)
+    +   awBadge(docs.map(function(d){ return AW_D[d]; }))
+    + '</h4>'
+    + (note ? '<p class="aw-note">' + note + '</p>' : "")
+    + body + '</section>';
+}
 function aWriteHTML(key){
-  const cur = aNoteOf(key).wTab || "cf";
-  const sum = AW_TABS.map(function(t){
-    const c = aDocCountOf(key, t.k);
-    return t.t + ' <i>' + (c.ni ? c.ni + '건' : (c.n ? c.n + '칸' : '–')) + '</i>';
-  }).join(' · ');
-  return '<div class="adoc awrite" data-adockey="' + esc(key) + '" data-adocsec="' + esc(cur) + '">'
+  const n결과 = aDocList(key, "cfR").length;
+  const n지적 = aFixAll(key).length;
+  const sum = '기본 <i>' + (aDocVal(key, "cf", "addr") ? "참" : "–") + '</i> · 결과 <i>'
+    + (n결과 ? n결과 + '건' : (aDocVal(key, "cf", "result") ? '글' : '–')) + '</i> · 지적 <i>'
+    + (n지적 ? n지적 + '건' : '–') + '</i>';
+
+  const 기본 = '<div class="adoc-grid">'
+    + awF(key, "cf", "co",   { w:"half" })
+    + awF(key, "cf", "site", { w:"half" })
+    + awF(key, "cf", "addr", { w:"full", hint:"방문일정의 장소에서 가져옵니다 — 고쳐 적으면 그대로 따릅니다" })
+    + awF(key, "cf", "at",      { w:"third" })
+    + awF(key, "cf", "auditee", { w:"third" })
+    + awF(key, "cf", "auditor", { w:"third" })
+    + awF(key, "cf", "items", { w:"full", ta:6, t:"대상품목",
+        hint:"품목 한 건당 한 줄",
+        btn:'<button type="button" class="adoc-grab" data-aitidy="' + esc(key) + '">한 줄씩 정리</button>' })
+    + '</div>';
+
+  const 결과 = aDocListHTML(key, "cfR")
+    + '<div class="adoc-grid">'
+    + awF(key, "cf", "result", { w:"full", ta:8, t:"결과 — 자유 서식",
+        hint:"위에 한 건씩 등록한 것이 있으면 그쪽이 먼저 실립니다" })
+    + '</div>';
+
+  const 지적 = '<div class="adoc-grid">'
+    + awF(key, "ci", "due", { w:"half", t:"개선지시서 회신기한",
+        hint:"지시서 본문의 「YYYY년 MM월 DD일까지」 에 들어갑니다" })
+    + awF(key, "er", "result", { w:"half", t:"평가서 종합 평가결과 문구", ta:2 })
+    + '</div>'
+    + aDocListHTML(key, "cfF");
+
+  const 결재 = '<div class="adoc-grid">'
+    + awF(key, "cf", "wRole", { w:"third", t:"작성자 직책" })
+    + awF(key, "cf", "wName", { w:"third", t:"작성자 성명" })
+    + awF(key, "cf", "wAt",   { w:"third", t:"확인서 · 개선지시서 작성일자" })
+    + awF(key, "cf", "aRole", { w:"third", t:"승인자 직책" })
+    + awF(key, "cf", "aName", { w:"third", t:"승인자(책임판매관리자) 성명" })
+    + awF(key, "er", "wAt",   { w:"third", t:"평가서 작성일자",
+        hint:"개선결과를 평가한 날 — 확인서와 날짜가 다릅니다" })
+    + '</div>'
+    + '<p class="aw-note">성명이 <b>심상훈 · 김태웅</b> 이면 서명·직인 그림이 저절로 붙습니다.</p>';
+
+  return '<div class="adoc awrite" data-adockey="' + esc(key) + '" data-adocsec="cf">'
     + '<button type="button" class="aev-tog" data-adoctog="1" aria-expanded="false">'
     +   '<span class="car">\u25b8</span><b>작성</b>'
-    +   '<em class="aw-sub">확인서 · 개선지시서 · 평가서</em>'
+    +   '<em class="aw-sub">확인서 · 개선지시서 · 평가서를 한자리에서</em>'
     +   '<span class="aev-tn">' + sum + '</span>'
     + '</button>'
     + '<div class="aev-body adoc-body" hidden>'
-    +   '<div class="aw-tabs">'
-    +     AW_TABS.map(function(t){
-            const c = aDocCountOf(key, t.k);
-            return '<button type="button" class="aw-t' + (t.k === cur ? " on" : "") + '" data-awtab="' + t.k + '">'
-              + esc(t.t) + (c.ni ? '<i>' + c.ni + '</i>' : (c.n ? '<i>' + c.n + '</i>' : '')) + '</button>';
-          }).join("")
-    +   '</div>'
-    +   '<div class="aw-body">' + aDocBodyHTML(key, cur) + '</div>'
+    +   awSec("①", "기본 정보", ["cf", "ci", "er"], 기본)
+    +   awSec("②", "감사 결과", ["cf"], 결과,
+          "확인서의 <b>[결과]</b> 칸에 그대로 실립니다 — 줄바꿈·들여쓰기도 그대로입니다.")
+    +   awSec("③", "개선 지적 사항 및 조치 결과", ["cf", "ci", "er"], 지적,
+          "한 건이 <b>확인서 [개선 지적 사항]</b> · <b>지시서 [2. 개선 사항]</b> · <b>평가서 좌우 대비표</b> 세 군데로 함께 갑니다.")
+    +   awSec("④", "작성 · 승인 (결재)", ["cf", "ci", "er"], 결재)
     +   '<div class="aev-foot"><span class="aev-saved" data-asaved>'
-    +     (aSavedAt ? "자동 저장됨 · " + aSavedAt : "적는 대로 이 브라우저에 자동 저장됩니다") + '</span>'
-    +     '<span class="aw-xl">엑셀은 위 「확인서 · 개선지시서 · 평가서」 칸 옆에서 뽑습니다</span>'
+    +     (aSavedAt ? "자동 저장됨 · " + aSavedAt : "적는 대로 저장되고 함께 적기로 올라갑니다") + '</span>'
+    +     '<span class="aw-xl">엑셀 · PDF 는 위 「확인서 · 개선지시서 · 평가서」 칸 옆에서 뽑습니다</span>'
     +   '</div>'
     + '</div></div>';
 }
+
+/* 대상품목을 품목마다 한 줄로 정리한다 */
+document.addEventListener("click", function(e){
+  const b = e.target.closest && e.target.closest("[data-aitidy]");
+  if(!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const key = b.dataset.aitidy;
+  const box = b.closest(".adoc-f") && b.closest(".adoc-f").querySelector("textarea");
+  const now = box ? box.value : aDocVal(key, "cf", "items");
+  const v = aItemLines(now);
+  aNoteBag(key, "cf").items = v;
+  aNoteBag(key, "er").items = v;
+  aNoteSave();
+  if(box) box.value = v;
+  aGrowSoon(box && box.closest(".adoc-body"));
+}, true);
 /* 갈래를 바꾼다 — 펴 둔 채로 속만 갈아 끼운다 */
 document.addEventListener("click", function(e){
   const b = e.target.closest && e.target.closest("[data-awtab]");
@@ -7023,6 +7341,7 @@ document.addEventListener("change", function(e){
     return;
   }
 
+  if(t.dataset.adoc === "cf::wName"){ try { aWriterSet(t.value); } catch(e){} }
   if(t.dataset.aevmeta){
     const wrap = t.closest(".aev"); if(!wrap) return;
     aNoteOf(wrap.dataset.aevkey)[t.dataset.aevmeta === "by" ? "evBy" : "evAt"] = t.value;
@@ -7379,7 +7698,13 @@ window.__ad = {
   redraw: function(){ return asvRedraw(); },
   newAudits: function(){ return applyNewAudits(); },
   note: function(k, v){ if(v === undefined) return aNote[k]; aNote[k] = v; },
-  audits: function(){ return auditData.length; }
+  audits: function(){ return auditData.length; },
+  val: function(k, sec, f){ return aDocVal(k, sec, f); },
+  fix: function(k){ return aFixText(k); },
+  lines: function(t){ return aItemLines(t); },
+  doc: function(k, sec){ return sec === "cf" ? aPdfCF(k) : sec === "ci" ? aPdfCI(k) : aPdfER(k); },
+  xl: function(k){ return aXlDocs(k); },
+  css: function(l){ return xPCss(!!l); }
 };
 function aEditHidden(){
   return Object.keys(aNote || {}).filter(function(k){
@@ -8994,7 +9319,7 @@ function aXlText(key, sec){
     const head = (gi + 1) + ". " + (g.cat || "기타");
     const body = g.items.map(function(it, i){
       const first = String(it[D.f[0].k] == null ? "" : it[D.f[0].k]).trim();
-      const rest = D.f.slice(1).map(function(f){
+      const rest = D.f.slice(1).filter(function(f){ return !f.er; }).map(function(f){
         const v = String(it[f.k] == null ? "" : it[f.k]).trim();
         if(!v) return "";
         const pre = " - " + f.t + ": ";
@@ -9042,7 +9367,7 @@ function xGridRows(key, sec){
     out.push({ k:"g", t:(gi + 1) + ". " + (g.cat || "기타") });
     g.items.forEach(function(it, i){
       out.push({ k:"t", n:(i + 1) + ")", t:String(it[D.f[0].k] == null ? "" : it[D.f[0].k]).trim() });
-      D.f.slice(1).forEach(function(f){
+      D.f.slice(1).filter(function(f){ return !f.er; }).forEach(function(f){
         const v = String(it[f.k] == null ? "" : it[f.k]).trim();
         if(v) out.push({ k:"f", l:f.t, t:v });
       });
@@ -9369,6 +9694,29 @@ function xPCss(land){
     + '.gh{ font-weight:800; padding-top:2.4mm !important; }'
     /* 들여쓴 그대로 보이게 — 앞의 빈 칸이 사라지면 줄이 어긋난다 */
     + '.tx{ white-space:pre-wrap; }'
+    /* 대상품목 — 코드번호가 줄 가운데서 쪼개지지 않게 */
+    + '.keep{ word-break:keep-all; overflow-wrap:anywhere; }'
+    + 'td .keep{ word-break:keep-all; }'
+    /* 결재칸 서명 자리 */
+    + '.sgc{ padding:1mm 2mm !important; }'
+    + '.sgt{ color:#666; }'
+    + '.sgc .sg{ margin:0; vertical-align:middle; }'
+    /* 개선 사항 — 글 + 사진 */
+    + '.fg{ margin-bottom:5mm; break-inside:avoid; page-break-inside:avoid; }'
+    + '.fgh{ font-weight:800; margin-bottom:2mm; }'
+    + '.fi{ margin:0 0 3.5mm 2mm; break-inside:avoid; page-break-inside:avoid; }'
+    + '.fit{ font-weight:700; }'
+    + '.fl{ display:flex; gap:2mm; margin-top:0.8mm; padding-left:4mm; }'
+    + '.fl > i{ flex:none; font-style:normal; width:12mm; color:#444; }'
+    + '.fl > span{ flex:1 1 auto; }'
+    + '.shots{ display:flex; flex-wrap:wrap; gap:2mm; margin:2mm 0 0 4mm; }'
+    + '.shots img{ max-width:62mm; max-height:46mm; border:0.2mm solid #999; object-fit:contain; }'
+    /* 평가서 대비표 */
+    + '.pr td{ vertical-align:top; }'
+    + '.pr tbody tr{ break-inside:avoid; page-break-inside:avoid; }'
+    + '.pt{ font-weight:700; }'
+    + '.ps{ white-space:pre-wrap; color:#222; }'
+    + '.ps.dim{ color:#888; }'
     /* 받아 둔 문서 틀 — 바깥 네모 하나, 가로줄 둘 */
     + '.frm{ border:0.35mm solid #000; display:flex; flex-direction:column; min-height:252mm; }'
     + '.ttl{ font-size:19pt; font-weight:800; text-align:center; letter-spacing:.04em;'
@@ -9419,23 +9767,28 @@ function aPdfCF(key){
     + '<tr><td class="l" colspan="2">제조업자 상호</td><td>' + xP(V("co") || co) + '</td></tr>'
     + '<tr><td class="l" rowspan="2">제조소</td><td class="l">명칭</td><td>' + xP(V("site") || co) + '</td></tr>'
     + '<tr><td class="l">소재지</td><td>' + xP(V("addr")) + '</td></tr>'
-    + '<tr><td class="l" colspan="2">대상품목</td><td class="t">' + xP(V("items")) + '</td></tr>'
+    + '<tr><td class="l" colspan="2">대상품목</td><td class="t"><div class="tx keep">'
+    +   esc(aItemLines(V("items"))) + '</div></td></tr>'
     + '<tr><td class="l" colspan="2">감사일자</td><td>' + esc(xKD(V("at"))) + '</td></tr>'
     + '<tr><td class="l" colspan="2">피감사자</td><td>' + xP(V("auditee")) + '</td></tr>'
     + '<tr><td class="l" colspan="2">감사자</td><td>' + xP(V("auditor")) + '</td></tr>'
     + '<tr><td class="l" colspan="2">결과</td><td class="big" style="height:34mm"><div class="tx">'
     +   esc(aDocList(key, "cfR").length ? aXlText(key, "cfR") : V("result")) + '</div></td></tr>'
     + '<tr><td class="l" colspan="2">개선 지적 사항</td><td class="big" style="height:56mm"><div class="tx">'
-    +   esc(aXlText(key, "cfF")) + '</div></td></tr>'
+    +   esc(aFixText(key)) + '</div></td></tr>'
     + '</table>'
-    + '<table class="foot"><colgroup><col style="width:18%"><col style="width:22%"><col><col style="width:24%"></colgroup>'
-    + '<tr><th>구 분</th><th>직 책</th><th>성 명</th><th>일 자</th></tr>'
+    /* 원본 양식과 같은 5칸 — 구분 · 직책 · 성명 · 서명 · 일자 (2026-12-08) */
+    + '<table class="foot"><colgroup><col style="width:15%"><col style="width:19%"><col style="width:20%">'
+    +   '<col style="width:22%"><col style="width:24%"></colgroup>'
+    + '<tr><th>구 분</th><th>직 책</th><th>성 명</th><th>서 명</th><th>일 자</th></tr>'
     + '<tr><td class="c">작성자</td><td class="c">' + xP(V("wRole")) + '</td>'
-    +   '<td class="c">' + xP(V("wName")) + xImg(V("wName"), 9) + '</td>'
+    +   '<td class="c">' + xP(V("wName")) + '</td>'
+    +   '<td class="c sgc">' + (xImg(V("wName"), 11) || '<span class="sgt">(서명)</span>') + '</td>'
     +   '<td class="c">' + esc(xKD(V("wAt"))) + '</td></tr>'
     + '<tr><td class="c">승인자</td><td class="c">' + xP(V("aRole")) + '</td>'
-    +   '<td class="c">' + xP(V("aName")) + xImg(V("aName"), 9) + '</td>'
-    +   '<td class="c">' + esc(xKD(V("aAt"))) + '</td></tr>'
+    +   '<td class="c">' + xP(V("aName")) + '</td>'
+    +   '<td class="c sgc">' + (xImg(V("aName"), 11) || '<span class="sgt">(서명)</span>') + '</td>'
+    +   '<td class="c">' + esc(xKD(V("aAt") || V("wAt"))) + '</td></tr>'
     + '</table>';
 }
 
@@ -9449,12 +9802,13 @@ function aPdfCI(key){
     + '<div class="ttl">화장품제조업자의 제조·품질관리 개선지시서</div>'
     + '<div class="to"><span>화장품제조업자</span><b>' + xP(V("co") || co) + '</b><i>귀하</i></div>'
     + '<div class="par">제조소에 있어서의 제조관리 및 품질관리업무에 관하여 확인을 한 바, 개선이 필요하다고 판단되므로</div>'
-    + '<div class="par">아래와 같이 개선을 요청 드리오니 개선실시 결과에 관한 회신을 '
+    + '<div class="par">아래와 같이 개선을 지시하오니 개선실시 결과에 관한 보고를 '
     +   esc(xKorDate(V("due"))) + '까지 회신해 주시기</div>'
     + '<div class="par">바랍니다.</div>'
-    + '<div class="ln"><span class="lb">1. 확인 일자</span><span class="lv">' + esc(xKD(V("at"))) + '</span></div>'
+    + '<div class="ln"><span class="lb">1. 확인 일자</span><span class="lv">'
+    +   esc(xKD(V("at") || aDocVal(key, "cf", "wAt") || aDocVal(key, "cf", "at"))) + '</span></div>'
     + '<div class="ln"><span class="lb">2. 개선 사항</span></div>'
-    + '<div class="bd">' + esc(aXlText(key, "ciF")) + '</div>'
+    + '<div class="bd">' + aFixBodyHTML(key) + '</div>'
     + '<div class="sig">'
     +   row("작성일자", V("wAt"))
     +   row("화장품책임판매업자", V("seller"))
@@ -9474,19 +9828,85 @@ function aPdfER(key){
     + '<tr><td class="l" colspan="2">제조업자 상호</td><td>' + xP(V("co") || co) + '</td></tr>'
     + '<tr><td class="l" rowspan="2">제조소</td><td class="l">명칭</td><td>' + xP(V("site") || co) + '</td></tr>'
     + '<tr><td class="l">소재지</td><td>' + xP(V("addr")) + '</td></tr>'
-    + '<tr><td class="l" colspan="2">대상품목</td><td class="t">' + xP(V("items")) + '</td></tr>'
+    + '<tr><td class="l" colspan="2">대상품목</td><td class="t"><div class="tx keep">'
+    +   esc(aItemLines(V("items"))) + '</div></td></tr>'
     + '<tr><td class="l" colspan="2">감사일자</td><td>' + esc(xKD(V("at"))) + '</td></tr>'
     + '</table>'
-    + '<table class="foot"><tr><th style="width:50%">개선지시사항</th><th>개선사항</th></tr>'
-    + '<tr><td class="big" style="height:70mm">' + xP(aXlBrief(key, "ciF")) + '</td>'
-    +   '<td class="big" style="height:70mm">' + xP(aXlBrief(key, "crS")) + '</td></tr></table>'
+    /* 지적 ↔ 조치를 한 줄씩 짝지어 — 줄이 가운데서 잘리지 않게 (2026-12-08) */
+    + aErPairsHTML(key)
     + '<table class="foot"><tr><td class="l" style="width:15%">평가결과</td><td>' + xP(V("result")) + '</td></tr></table>'
-    + '<table class="foot"><colgroup><col style="width:20%"><col style="width:26%"><col style="width:18%"><col></colgroup>'
-    + '<tr><td class="l">작성자</td><td class="c">' + xP(V("wName")) + xImg(V("wName"), 9) + '</td>'
+    + '<table class="foot"><colgroup><col style="width:20%"><col style="width:22%"><col style="width:16%">'
+    +   '<col style="width:16%"><col></colgroup>'
+    + '<tr><td class="l">작성자</td><td class="c">' + xP(V("wName")) + '</td>'
+    +   '<td class="c sgc">' + (xImg(V("wName"), 11) || '<span class="sgt">(서명)</span>') + '</td>'
     +   '<td class="l">작성일자</td><td class="c">' + esc(xKD(V("wAt"))) + '</td></tr>'
-    + '<tr><td class="l">책임판매관리자</td><td class="c">' + xP(V("mName")) + xImg(V("mName"), 9) + '</td>'
+    + '<tr><td class="l">책임판매관리자</td><td class="c">' + xP(V("mName")) + '</td>'
+    +   '<td class="c sgc">' + (xImg(V("mName"), 11) || '<span class="sgt">(서명)</span>') + '</td>'
     +   '<td colspan="2"></td></tr>'
     + '</table>';
+}
+
+/* 개선지시서 [2. 개선 사항] — 글 + 지적 현장 사진 */
+function aFixBodyHTML(key){
+  const D = ADOC_ITEM.cfF;
+  const sh = function(it){
+    if(!it.id) return "";
+    const ps = aPicOf(aPicBagOf(D, key, "cfF", it.id, "f"));
+    if(!ps.length) return "";
+    return '<div class="shots">' + ps.map(function(p){
+      return '<img src="' + esc(p.url || "") + '" alt="" />';
+    }).join("") + '</div>';
+  };
+  return aFixGroups(key).map(function(g, gi){
+    return '<div class="fg"><div class="fgh">' + esc((gi + 1) + ". " + g.cat) + '</div>'
+      + g.items.map(function(it, i){
+          const L = [];
+          L.push('<div class="fi"><div class="fit">' + esc((i + 1) + ") " + String(it.title || "").trim()) + '</div>');
+          if(String(it.now || "").trim())
+            L.push('<div class="fl"><i>현황</i><span>' + xP(it.now) + '</span></div>');
+          if(String(it.ask || "").trim())
+            L.push('<div class="fl"><i>요청</i><span>' + xP(it.ask) + '</span></div>');
+          L.push(sh(it));
+          L.push('</div>');
+          return L.join("");
+        }).join("")
+      + '</div>';
+  }).join("");
+}
+
+/* 평가서 가운데 2칸 대비표 — 한 건이 한 줄 */
+function aErPairsHTML(key){
+  const D = ADOC_ITEM.cfF;
+  const pics = function(it, g){
+    if(!it.id) return "";
+    const ps = aPicOf(aPicBagOf(D, key, "cfF", it.id, g));
+    if(!ps.length) return "";
+    return '<div class="shots">' + ps.map(function(p){
+      return '<img src="' + esc(p.url || "") + '" alt="" />';
+    }).join("") + '</div>';
+  };
+  const pairs = aFixPairs(key);
+  if(!pairs.length){
+    return '<table class="foot"><tr><th style="width:50%">개선지시사항</th><th>개선사항</th></tr>'
+      + '<tr><td class="big" style="height:70mm"></td><td class="big" style="height:70mm"></td></tr></table>';
+  }
+  return '<table class="foot pr"><colgroup><col style="width:50%"><col></colgroup>'
+    + '<thead><tr><th>개선지시사항</th><th>개선사항</th></tr></thead><tbody>'
+    + pairs.map(function(p){
+        const it = p.it;
+        const left = '<div class="pt">' + esc("- " + String(it.title || "").trim()) + '</div>'
+          + (String(it.now || "").trim() ? '<div class="ps">' + xP("  " + String(it.now).split("\n").join("\n  ")) + '</div>' : "")
+          + (String(it.ask || "").trim() ? '<div class="ps">' + xP("  " + String(it.ask).split("\n").join("\n  ")) + '</div>' : "")
+          + pics(it, "f");
+        const right = (String(it.done || "").trim()
+            ? '<div class="pt">' + esc("- " + String(it.done).trim().split("\n")[0]) + '</div>'
+              + (String(it.done).trim().split("\n").length > 1
+                  ? '<div class="ps">' + xP("  " + String(it.done).trim().split("\n").slice(1).join("\n  ")) + '</div>' : "")
+            : '<div class="ps dim">—</div>')
+          + pics(it, "a");
+        return '<tr><td class="big t">' + left + '</td><td class="big t">' + right + '</td></tr>';
+      }).join("")
+    + '</tbody></table>';
 }
 
 /* 현장평가 점검Sheet — 눕혀 찍는다 */
@@ -9788,6 +10208,28 @@ function xlOnly(files, no){
 }
 
 /* ══════ ① 확인서 · 개선지시서 · 평가서 ══════ */
+/* 한 칸의 모양(s)만 갈아 끼운다 */
+function xSty(xml, ref, st){
+  const re = new RegExp('(<c r="' + ref + '")([^>]*?)(/?>)');
+  return xml.replace(re, function(a, p1, mid, p3){
+    const m2 = /\ss="\d+"/.test(mid) ? mid.replace(/\ss="\d+"/, ' s="' + st + '"') : (mid + ' s="' + st + '"');
+    return p1 + m2 + p3;
+  });
+}
+/* 확인서 결재칸을 원본과 같은 5칸(구분·직책·성명·서명·일자)으로 나눈다 (2026-12-08).
+   양식에는 성명이 K:U 한 칸으로 묶여 있어 「서 명」 자리가 없었다. */
+function xSignCol(s1){
+  [[23, 68, 66], [24, 62, 60], [25, 55, 53]].forEach(function(r){
+    s1 = s1.replace('<mergeCell ref="K' + r[0] + ':U' + r[0] + '"/>',
+                    '<mergeCell ref="K' + r[0] + ':O' + r[0] + '"/><mergeCell ref="P' + r[0] + ':U' + r[0] + '"/>');
+    s1 = xSty(s1, "O" + r[0], r[1]);     /* 성명 칸 오른쪽 끝 */
+    s1 = xSty(s1, "P" + r[0], r[2]);     /* 서명 칸 왼쪽 끝 */
+  });
+  return s1.replace(/<mergeCells count="(\d+)"/, function(a, n){
+    return '<mergeCells count="' + (+n + 3) + '"';
+  });
+}
+
 function aXlDocs(key, only){
   const z = xzRead(xB64(XL_FORM_B64));
   const dec = new TextDecoder("utf-8");
@@ -9802,20 +10244,23 @@ function aXlDocs(key, only){
   s1 = xSet(s1, "F4",  V("cf", "co") || co);
   s1 = xSet(s1, "F5",  V("cf", "site") || co);
   s1 = xSet(s1, "F6",  V("cf", "addr"));
-  s1 = xSet(s1, "F7",  V("cf", "items"));
+  const 품목 = aItemLines(V("cf", "items"));
+  s1 = xSet(s1, "F7",  품목);
   s1 = xSet(s1, "F8",  xDays(V("cf", "at")), 1);
   s1 = xSet(s1, "F9",  V("cf", "auditee"));
   s1 = xSet(s1, "F10", V("cf", "auditor"));
-  s1 = xFit(s1, 7, 7, V("cf", "items"), 70);  /* 대상품목 F7:Z7 */
+  s1 = xFit(s1, 7, 7, 품목, 70);               /* 대상품목 F7:Z7 — 한 줄에 한 품목 */
+  s1 = xSignCol(s1);                           /* 결재칸을 5칸으로 */
+  s1 = xSet(s1, "P23", "서    명");
   s1 = xFitPage(s1);
   /* 결과·개선 지적 사항은 아래에서 칸을 맞춰 다시 적는다 */
 
   /* ── 개선지시서 ── */
   let s2 = S.sheet2;
   s2 = xSet(s2, "Q4",  V("ci", "co") || co);
-  s2 = xSet(s2, "A7",  "아래와 같이 개선을 요청 드리오니 개선실시 결과에 관한 회신을 "
+  s2 = xSet(s2, "A7",  "아래와 같이 개선을 지시하오니 개선실시 결과에 관한 보고를 "
                        + xKorDate(V("ci", "due")) + "까지 회신해 주시기");
-  s2 = xSet(s2, "F10", xDays(V("ci", "at")), 1);
+  s2 = xSet(s2, "F10", xDays(V("ci", "at") || V("cf", "wAt") || V("cf", "at")), 1);
   s2 = xFitPage(s2);
   /* 개선 사항은 아래에서 칸을 맞춰 다시 적는다 */
 
@@ -9824,16 +10269,39 @@ function aXlDocs(key, only){
   s3 = xSet(s3, "F7",  V("er", "co") || co);
   s3 = xSet(s3, "F8",  V("er", "site") || co);
   s3 = xSet(s3, "F9",  V("er", "addr"));
-  s3 = xSet(s3, "F10", V("er", "items"));
+  const 품목3 = aItemLines(V("er", "items"));
+  s3 = xSet(s3, "F10", 품목3);
   s3 = xSet(s3, "F11", xDays(V("er", "at")), 1);
-  const evL = aXlBrief(key, "ciF"), evR = aXlBrief(key, "crS");
-  s3 = xSet(s3, "A13", evL);
-  s3 = xSet(s3, "N13", evR);
-  s3 = xFit(s3, 10, 10, V("er", "items"), 70); /* 대상품목 F10:Z10 */
-  s3 = xFit(s3, 13, 18, evL.length >= evR.length ? evL : evR, 43);
+  /* 지적 ↔ 조치를 짝지어 — 양식에 두 칸이 있으므로 두 건까지는 한 줄씩 나눠 적는다 */
+  const 짝 = aFixPairs(key);
+  const 글 = function(it, 쪽){
+    return 쪽 === "L"
+      ? ("- " + String(it.title || "").trim()
+          + (String(it.now || "").trim() ? "\n  " + String(it.now).trim().split("\n").join("\n  ") : "")
+          + (String(it.ask || "").trim() ? "\n  " + String(it.ask).trim().split("\n").join("\n  ") : ""))
+      : (String(it.done || "").trim() ? "- " + String(it.done).trim() : "");
+  };
+  let evL, evR;
+  if(짝.length && 짝.length <= 2){
+    const 자리 = [13, 19];
+    짝.forEach(function(p, i){
+      s3 = xSet(s3, "A" + 자리[i], 글(p.it, "L"));
+      s3 = xSet(s3, "N" + 자리[i], 글(p.it, "R"));
+      s3 = xFit(s3, 자리[i], 자리[i] + 5,
+                글(p.it, "L").length >= 글(p.it, "R").length ? 글(p.it, "L") : 글(p.it, "R"), 43);
+    });
+    evL = 글(짝[0].it, "L"); evR = 글(짝[0].it, "R");
+  } else {
+    evL = 짝.map(function(p){ return p.n + ") " + String(p.it.title || "").trim(); }).join("\n");
+    evR = 짝.map(function(p){ return p.n + ") " + (String(p.it.done || "").trim() || "—"); }).join("\n");
+    s3 = xSet(s3, "A13", evL);
+    s3 = xSet(s3, "N13", evR);
+    s3 = xFit(s3, 13, 18, evL.length >= evR.length ? evL : evR, 43);
+  }
+  s3 = xFit(s3, 10, 10, 품목3, 70);            /* 대상품목 F10:Z10 */
   s3 = xFitPage(s3);
   s3 = xSet(s3, "A26", V("er", "result"));
-  s3 = xSet(s3, "G28", V("er", "wName"));
+  s3 = xSet(s3, "G28", V("er", "wName") || V("cf", "wName"));
   s3 = xSet(s3, "U28", xDays(V("er", "wAt")), 1);
   s3 = xSet(s3, "G29", V("er", "mName"));
   /* 서명 그림이 들어갈 자리면 「(서명)」 글자는 비운다 */
@@ -9849,11 +10317,10 @@ function aXlDocs(key, only){
   const cfR = aDocList(key, "cfR").length ? aXlText(key, "cfR") : V("cf", "result");
   s1 = xS11(xFit(xSet(s1, "F11", cfR), 11, 16, cfR, 50), "F11", SY);
 
-  const cfF = aXlText(key, "cfF");
+  /* 지적 사항은 세 문서가 한 벌을 함께 쓴다 */
+  const cfF = aFixText(key);
   s1 = xS11(xFit(xSet(s1, "F17", cfF), 17, 21, cfF, 50), "F17", SY);
-
-  const ciF = aXlText(key, "ciF");
-  s2 = xS11(xFit(xSet(s2, "B12", ciF), 12, 31, ciF, 64), "B12", SY);
+  s2 = xS11(xFit(xSet(s2, "B12", cfF), 12, 31, cfF, 64), "B12", SY);
 
   /* 네모는 따로 두르지 않는다 — 양식이 이미 두른 것만 쓴다.
      실제 문서를 보면 개선 사항 자리에는 네모가 없다. */
@@ -14871,6 +15338,38 @@ showPage("audit");
   .adraw-pend:hover{ background:#fbefd2; }
   .adraw-pend b{ display:block; font-size:13.5px; font-weight:800; color:#8a5a0b; }
   .adraw-pend span{ display:block; margin-top:2px; font-size:12.5px; color:#9a7330; }
+  /* ── 「4. 시정조치」 작성 칸 — ①~④ 차례 (2026-12-08) ── */
+  .aw-s{ margin-top:18px; padding-top:14px; border-top:1px dashed var(--border); }
+  .aw-s:first-of-type{ margin-top:4px; padding-top:0; border-top:0; }
+  .aw-sh{ display:flex; align-items:center; gap:9px; margin:0 0 4px; font-size:15.5px; font-weight:800; color:var(--ink); }
+  .aw-sh > b{ display:grid; place-items:center; width:22px; height:22px; border-radius:7px;
+              background:var(--accent); color:#fff; font-size:12.5px; font-weight:800; }
+  .aw-bd{ display:inline-flex; gap:4px; margin-left:auto; }
+  .aw-bd i{ font-style:normal; font-size:11px; font-weight:800; border-radius:6px; padding:2px 7px; }
+  .aw-bd i.d-c{ background:#e8f0fb; color:#1d4ed8; }
+  .aw-bd i.d-i{ background:#fdf0e3; color:#9a5b11; }
+  .aw-bd i.d-e{ background:#e7f5ec; color:#13693f; }
+  .aw-note{ margin:0 0 10px; font-size:12.5px; color:var(--muted); line-height:1.6; }
+  .aw-note b{ color:var(--ink-2); font-weight:700; }
+  .adoc-h{ font-style:normal; margin-left:7px; font-size:11.5px; font-weight:600; color:var(--muted); }
+  /* 지적사항 한 건 — 왼쪽 지적, 오른쪽 조치 */
+  .ai-two{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; margin-top:6px; }
+  @media (max-width:860px){ .ai-two{ grid-template-columns:1fr; } }
+  .ai-c{ border:1px solid var(--border); border-radius:9px; padding:8px 10px 9px; background:var(--surface); }
+  .ai-ch{ display:block; font-size:11.5px; font-weight:800; color:#1d4ed8; margin-bottom:4px; }
+  .ai-ch.done{ color:#13693f; }
+  .ai-ch u{ text-decoration:none; font-weight:700; color:var(--muted); font-size:11px; margin-left:4px; }
+  .ai-no{ font-style:normal; color:var(--muted); }
+  .ai-pgs{ display:flex; flex-wrap:wrap; gap:12px; margin-top:8px; }
+  .ai-pg{ min-width:0; }
+  .ai-pg > i{ display:block; font-style:normal; font-size:11.5px; font-weight:700; color:var(--muted); margin-bottom:3px; }
+  .ai-seed{ border:1px dashed #c7922a; border-radius:10px; background:#fdf8ec; padding:10px 12px; }
+  .ai-sh{ font-size:12.5px; color:#8a5a0b; margin-bottom:7px; line-height:1.6; }
+  .ai-si{ display:flex; gap:8px; padding:5px 0; border-top:1px solid #efe3c8; }
+  .ai-si:first-of-type{ border-top:0; }
+  .ai-si > span{ flex:none; font-family:var(--font-mono); font-size:12px; color:var(--muted); }
+  .ai-si b{ font-size:13.5px; font-weight:700; color:var(--ink); }
+  .ai-si p{ margin:2px 0 0; font-size:12.5px; color:var(--ink-2); white-space:pre-wrap; line-height:1.55; }
   .adraw-wrap{ position:fixed; inset:0; z-index:60; }
   .adraw-wrap[hidden]{ display:none; }
   .adraw-back{ position:absolute; inset:0; background:rgba(17,24,39,.38); animation:adrFade .18s ease-out; }
