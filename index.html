@@ -1852,20 +1852,23 @@
   /* 점검 시트 틀 그대로 */
   .aev-scroll{ overflow-x:auto; border:1px solid var(--border); border-radius:10px; }
   .aev-t{
-    border-collapse:collapse; width:100%; min-width:920px;
+    border-collapse:collapse; width:100%; min-width:1240px;
     table-layout:fixed; font-size:14px;
   }
   .aev-t th, .aev-t td{
     border:1px solid var(--border); padding:5px 7px; vertical-align:middle;
     overflow-wrap:anywhere; word-break:keep-all;
   }
-  .aev-t col.w-cat{ width:5.5%; }
-  .aev-t col.w-q{ width:19%; }
-  .aev-t col.w-std{ width:11%; }
-  .aev-t col.w-pt{ width:5.5%; }
-  .aev-t col.w-pt2{ width:6.5%; }
-  .aev-t col.w-bas{ width:13%; }
-  .aev-t col.w-in{ width:17.5%; }
+  /* 칸 나눔 (2026-12-07) — 「품질경영」이 끊기지 않게 구분 칸을 넓히고,
+     「제조업자/제조판매업자 평가결과」 머리글이 잘리지 않게 자리를 더 준다.
+     남은 폭은 근거 자료·개선 지적 사항 쪽으로 돌린다. */
+  .aev-t col.w-cat{ width:7%; }
+  .aev-t col.w-q{ width:16.5%; }
+  .aev-t col.w-std{ width:9.5%; }
+  .aev-t col.w-pt{ width:7%; }
+  .aev-t col.w-pt2{ width:8.5%; }
+  .aev-t col.w-bas{ width:14.5%; }
+  .aev-t col.w-in{ width:18%; }
   .aev-t thead th i{
     display:block; margin-top:2px; font-style:normal;
     font-size:12px; font-weight:600; color:var(--muted);
@@ -1881,6 +1884,8 @@
   .ae-cat{
     text-align:center; font-weight:800; font-size:14px; color:var(--rail);
     background:var(--railbg); vertical-align:middle;
+    /* 「품질경영」이 「품질경 / 영」으로 끊기지 않게 — 윗줄의 anywhere 를 되돌린다 */
+    white-space:nowrap; overflow-wrap:normal; word-break:keep-all;
   }
   .ae-q{ line-height:1.5; color:var(--ink); }
   .ae-no{
@@ -10568,13 +10573,23 @@ function aPdfTidy(){
     const btns = row && row.querySelector(".ph-btns");
     if(!btns) return;
     const lab = p.querySelector(".phase-body .doc-label");
-    if(lab && !lab.contains(btns)){ lab.classList.add("has-act"); lab.appendChild(btns); }
+    if(!lab || lab.contains(btns)) return;
+    /* 그 줄에 이미 PDF 단추가 있으면 옮기지 않고 뺀다 — 같은 자리에 PDF 가 둘로 보였다.
+       (3단계는 점검시트 칸의 [PDF] 가 단계 PDF 와 거의 같은 것을 뽑는다, 2026-12-07) */
+    if(lab.closest(".shot-row, .doc-head, .db-head") &&
+       (lab.parentNode && lab.parentNode.querySelector("[data-ashotpdf]"))){
+      btns.remove(); return;
+    }
+    lab.classList.add("has-act"); lab.appendChild(btns);
   });
 }
 
+let _drawTold = false;        /* 이 서랍에서 사람이 손수 넓게/좁게를 골랐나 */
 function aDrawTab(n){
   const w = document.getElementById("adraw-wrap"); if(!w) return;
   n = String(n || "1");
+  /* 칸이 많은 3단계(현장평가)는 넓게 펴 둔다 — 손수 고른 적이 있으면 건드리지 않는다 */
+  if(n === "3" && !_drawTold && !w.classList.contains("wide")) aDrawWide(true);
   w.setAttribute("data-tab", n);
   w.querySelectorAll(".adraw-tb").forEach(function(t){ t.classList.toggle("on", t.dataset.ph === n); });
   try{ aPdfTidy(); }catch(e){}
@@ -10634,6 +10649,7 @@ function aDrawEl(){
   });
   w.querySelector("#adraw-wide").addEventListener("click", function(){
     const on = !w.classList.contains("wide");
+    _drawTold = true;                                   /* 손수 골랐다 — 이 서랍에서는 그대로 */
     aDrawWide(on);
     try{ localStorage.setItem(ADRAW_W, on ? "1" : "0"); }catch(e){}
   });
@@ -10760,6 +10776,7 @@ function aDrawOpen(card, d){
   holder.appendChild(card);
   card.classList.add("in-draw");
   _draw = { card: card, ph: ph };
+  _drawTold = false;                                    /* 새로 여는 서랍 — 다시 센다 */
   /* 닫혀 있는 동안 밀어 둔 새 내용이 있으면 지금 얹는다 */
   if(card.dataset.pend){ delete card.dataset.pend; try { aRefresh(key); } catch(e){} }
   aDrawTab("1");                                             /* 열 때는 1단계부터 */
@@ -14863,7 +14880,9 @@ showPage("audit");
     border-left:1px solid var(--border); box-shadow:-20px 0 50px rgba(17,24,39,.18);
     animation:adrIn .22s cubic-bezier(.22,.8,.3,1);
   }
-  .adraw-wrap.wide .adraw{ width:min(96vw, 1180px); }
+  /* 넓게 — 책상 화면을 시원하게 쓴다 (2026-12-07).
+     min-width 는 좁은 화면에서도 예전만큼은 나오게 하는 바닥값이다. */
+  .adraw-wrap.wide .adraw{ width:min(92vw, 1600px); min-width:min(96vw, 1180px); }
   @keyframes adrIn{ from{ transform:translateX(30px); opacity:.35; } to{ transform:none; opacity:1; } }
   @keyframes adrFade{ from{ opacity:0; } to{ opacity:1; } }
 
@@ -14924,6 +14943,8 @@ showPage("audit");
 
   /* 현장평가 — 두 칸 짜임을 서랍에서는 한 칸으로, 가로 스크롤 없이 */
   #adraw-body .sct-split{ grid-template-columns:1fr !important; }
+  /* 넓게 볼 때는 레이더와 영역별 표를 다시 두 칸으로 — 1600px 이면 넉넉하다 (2026-12-07) */
+  .adraw-wrap.wide #adraw-body .sct-split{ grid-template-columns:minmax(0,1fr) minmax(0,1fr) !important; }
   #adraw-body .sct-wrap{ overflow-x:visible; }
   #adraw-body .sct{ font-size:12.5px; }
   #adraw-body .sct th, #adraw-body .sct td{ white-space:normal; word-break:keep-all; }
@@ -15091,6 +15112,10 @@ showPage("audit");
   .adraw-act{ flex:0 0 auto; }
   .adraw-score, .skpi, .skpi-b{ max-width:100%; }
   #adraw-body *{ min-width:0; }
+  /* 현장평가 표만 빼 둔다 — 여기까지 0 으로 눌러 버리면 칸이 찌그러지고
+     머리글이 잘린다. 좁게 볼 때는 표 안에서 옆으로 굴려 본다 (2026-12-07) */
+  #adraw-body .aev-t{ min-width:1240px; }
+  #adraw-body .aev-scroll{ overflow-x:auto; }
   #adraw-body .c3-meta span{ white-space:normal; word-break:keep-all; overflow-wrap:break-word; }
   #adraw-body .c3-meta{ gap:6px 18px; }
   #adraw-body .c3-name, #adraw-body .c3-line b, #adraw-body .c3-line p, #adraw-body .rp{
@@ -15549,7 +15574,8 @@ showPage("audit");
   }
 
   /* ===== 서랍 — 4단계 가로 탭 (2026-12-03) ===== */
-  .adraw{ width:min(94vw, 680px); }
+  /* 좁게도 표가 찌그러지지 않을 만큼은 준다 (2026-12-07) */
+  .adraw{ width:min(55vw, 820px); min-width:min(94vw, 680px); }
   .adraw-tabs{ display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; flex:none;
                padding:8px 12px 0; border-bottom:1px solid var(--border); background:#fff; }
   .adraw-tb{ display:flex; align-items:center; justify-content:center; gap:5px; cursor:pointer;
