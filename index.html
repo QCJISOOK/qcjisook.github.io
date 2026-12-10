@@ -2288,6 +2288,41 @@
   .idr-ed-it textarea{ font-weight:500; line-height:1.6; resize:vertical; }
   .idr-ed-it .x{ border:0; background:none; color:var(--muted); cursor:pointer; font-size:15px; margin-top:3px; }
   .idr-ed-it .x:hover{ color:#c0392b; }
+  /* ── 지시 항목에 붙는 현장 사진 (2026-12-10) ── */
+  .idr-ph{ margin:7px 0 2px; padding:7px 8px; border:1px dashed var(--line, #d8dbe2);
+           border-radius:9px; background:#fbfcfe; }
+  .idr-ph.over{ border-color:var(--accent, #4f46e5); background:#eef2ff; }
+  .idr-ph-grid{ display:flex; flex-wrap:wrap; gap:8px; }
+  .idr-ph-grid:empty{ display:none; }
+  .idr-ph-grid figure{ position:relative; margin:0; width:132px; }
+  .idr-ph-grid img{ width:132px; height:96px; object-fit:cover; border:1px solid #e2e8f0;
+                    border-radius:7px; background:#fff; cursor:zoom-in; display:block; }
+  .idr-ph-grid .x{ position:absolute; top:3px; right:3px; width:20px; height:20px; padding:0;
+                   border:0; border-radius:50%; background:rgba(17,24,39,.72); color:#fff;
+                   font-size:12px; line-height:20px; cursor:pointer; }
+  .idr-ph-grid .x:hover{ background:#c0392b; }
+  .idr-ph-grid .cap{ width:132px; margin-top:4px; padding:3px 5px; font-size:11px;
+                     border:1px solid #e5e7eb; border-radius:5px; font-weight:400; }
+  .idr-ph-bar{ display:flex; align-items:center; gap:9px; margin-top:7px; }
+  .idr-ph-grid:empty + .idr-ph-bar{ margin-top:0; }
+  .idr-ph-add{ border:1px solid var(--line, #d8dbe2); background:#fff; border-radius:7px;
+               padding:4px 10px; font-size:12px; cursor:pointer; }
+  .idr-ph-add:hover{ border-color:var(--accent, #4f46e5); color:var(--accent-strong, #4338ca); }
+  .idr-ph-drop{ font-size:11.5px; color:var(--muted, #8a90a0); }
+  .idr-ph-n{ font-size:11.5px; color:var(--muted, #8a90a0); margin-left:auto; }
+  .idr-ph-say{ font-size:11.5px; color:var(--accent-strong, #4338ca); }
+  .idr-see{ display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 2px; }
+  .idr-see figure{ margin:0; width:146px; }
+  .idr-see img{ width:146px; height:104px; object-fit:cover; border:1px solid #e2e8f0;
+                border-radius:7px; background:#fff; cursor:zoom-in; display:block; }
+  .idr-see figcaption{ font-size:11.5px; color:var(--muted, #8a90a0); margin-top:4px;
+                       line-height:1.4; }
+  #idr-big{ position:fixed; inset:0; z-index:9999; background:rgba(15,19,28,.86);
+            display:flex; align-items:center; justify-content:center; cursor:zoom-out; }
+  #idr-big img{ max-width:92vw; max-height:92vh; border-radius:8px; background:#fff; }
+  #idr-big .x{ position:absolute; top:18px; right:22px; width:38px; height:38px; border:0;
+               border-radius:50%; background:rgba(255,255,255,.16); color:#fff; font-size:17px;
+               cursor:pointer; }
   .idr-ed-add{
     border:1px dashed var(--border-strong); background:var(--surface); border-radius:7px;
     padding:5px 11px; font-size:12.5px; font-weight:700; color:var(--muted); cursor:pointer; margin-top:8px;
@@ -4325,7 +4360,7 @@ function aPdfGo(fr, 이름, 가로, key, 날, 맞춤, 꼬리, 여백){
                              /* 새 양식 — 지적 한 건 · 결재칸은 쪼개지 않는다.
                                 줄(tr)·칸(td) 은 절대 넣지 말 것 — 표 자리가 어긋난다 */
                              ".fxi", ".fxb", ".kv", ".s4", ".s5", ".rsw", ".itm > div",
-                             ".sign2"] }
+                             ".sign2", ".sh1", ".shg tr", "figure"] }
       }));
       /* 쪽을 다 만든 뒤에 꼬리글을 쪽마다 찍고, 그 자리에서 알맹이를 받는다.
          (outputPdf 를 then 뒤에 다시 부르면 판에 따라 끊긴다 — 2026-12-08) */
@@ -4943,6 +4978,10 @@ function aResultSeed(key){
 /* 확인서 「개선 지적 사항」 — 원본에서 뽑아 둔 것을 목록 꼴로.
    손으로 등록한 것이 하나도 없을 때만 쓰인다(seed:1 로 표시해 둔다). */
 function aFixSeed(key){
+  /* 4. 시정조치 > 개선지시서 에서 손으로 고친 것이 가장 앞선다 (2026-12-10) */
+  let 손 = null;
+  try { 손 = (typeof idrEdited === "function") ? idrEdited(key) : null; } catch(e){}
+  if(손) return aFixFromIdr(key, 손);
   /* 원본 양식에서 옮겨 적어 둔 것이 있으면 그것을 쓴다 (2026-12-08) */
   const 적힌 = (typeof ADOC_SEED !== "undefined" && ADOC_SEED[key] && ADOC_SEED[key].cfF) || null;
   if(적힌) return 적힌.map(function(x){
@@ -4963,6 +5002,42 @@ function aFixSeed(key){
       while(!jjakOK(t) && sub.length && sub[0].indexOf(")") >= 0){ t = t + "/" + sub.shift(); }
       out.push({ id: "", seed: 1, cat: String(g.sec || "품질 업무 관련"),
                  title: t, now: sub.join("\n"), ask: "", done: "" });
+    });
+  });
+  return out;
+}
+
+/* 고친 지시서(구분/항목/세부내용)를 세 문서가 쓰는 꼴로 바꾼다.
+   「현황 : …」 「요청 : …」 으로 적힌 줄은 제 칸으로 갈라 넣는다. */
+function aFixFromIdr(key, secs){
+  const 옛 = (typeof ADOC_SEED !== "undefined" && ADOC_SEED[key] && ADOC_SEED[key].cfF) || [];
+  const out = [];
+  secs.forEach(function(g){
+    (g.items || []).forEach(function(it){
+      const now = [], ask = [], 그외 = [];
+      let 어디 = null;
+      const 조각 = [];
+      (it.sub || []).forEach(function(raw){
+        String(raw == null ? "" : raw).split("\n").forEach(function(x){ 조각.push(x); });
+      });
+      조각.forEach(function(raw){
+        const v = String(raw).trim();
+        if(!v) return;
+        let m = v.match(/^[-\s]*현황\s*[:：]\s*(.*)$/);
+        if(m){ 어디 = now; if(m[1].trim()) now.push(m[1].trim()); return; }
+        m = v.match(/^[-\s]*요청\s*[:：]\s*(.*)$/);
+        if(m){ 어디 = ask; if(m[1].trim()) ask.push(m[1].trim()); return; }
+        (어디 || 그외).push(v);
+      });
+      const t = String(it.t || "").trim();
+      /* 개선 조치 결과는 원본 씨앗에 적힌 것을 제목으로 찾아 잇는다 */
+      const 옛것 = 옛.filter(function(x){ return String(x.title || "").trim() === t; })[0];
+      out.push({ id: "", seed: 1, pid: it.pid || "", caps: it.caps || null,
+                 cat: String(g.sec || "품질 업무 관련").trim() || "기타",
+                 title: t,
+                 now: (now.length ? now : 그외).join("\n"),
+                 ask: ask.join("\n"),
+                 done: (옛것 && 옛것.done) || "" });
     });
   });
   return out;
@@ -8196,7 +8271,7 @@ window.__ad = {
   fix: function(k){ return aFixText(k); },
   lines: function(t){ return aItemLines(t); },
   doc: function(k, sec){ return sec === "cf" ? aPdfCF(k) : sec === "ci" ? aPdfCI(k) : aPdfER(k); },
-  xl: function(k){ return aXlDocs(k); },
+  xl: function(k){ return aXlDocsGo(k); },
   css: function(l){ return xPCss(!!l); },
   cxLink: function(){ return CLAIM_LINK.length; },
   cxNo: function(i){ return (CLAIM_LINK[i || 0] || {}).no || ""; },
@@ -8209,7 +8284,18 @@ window.__ad = {
   key: function(i){ return auditKey(auditData[i]); },
   pdf: function(k, sec){ return aPdfOpen(k, sec); },
   evalSum: function(k){ const r = aEvalSum(k);
-    return { sum:r.sum, done:r.done, items:r.items.length, conv:r.conv, sc:r.sc }; }
+    return { sum:r.sum, done:r.done, items:r.items.length, conv:r.conv, sc:r.sc }; },
+  /* 지시서 사진 점검용 */
+  idr: function(k){ return idrOf(k); },
+  idrEd: function(k){ return idrEditHTML(k); },
+  idrPut: function(k, v){ return idrPut(k, v); },
+  phAdd: function(k, si, ii, files){ return idrPhAdd(k, si, ii, files); },
+  phOf: function(k, pid){ return aPicLive(idrBag(k, pid)).length; },
+  fixPics: function(k){ return aFixAll(k).map(function(it){
+    return { t: it.title, pid: it.pid || "", f: aFixPics(k, it, "f").length }; }); },
+  xlPrep: function(k){ return xlPicLoad(k).then(function(){ return Object.keys(_xlPic).length; }); },
+  xlGaps: function(k){ const g = xlFixTextWithGaps(k);
+    return { lines: g.text.split("\n").length, spots: g.spots.length }; }
 };
 function aEditHidden(){
   return Object.keys(aNote || {}).filter(function(k){
@@ -9157,6 +9243,9 @@ function idrEdited(key){
 function idrOf(key){
   const mine = idrEdited(key);
   if(mine) return mine;
+  /* 원본 양식에서 옮겨 적어 둔 것이 있으면 그것을 먼저 본다 (2026-12-10) */
+  const 씨 = (typeof idrFromSeed === "function") ? idrFromSeed(key) : null;
+  if(씨) return 씨;
   const base = (typeof issueDirect !== "undefined" && issueDirect[key]) || null;
   return base ? JSON.parse(JSON.stringify(base)) : null;
 }
@@ -9179,12 +9268,14 @@ function idrEditHTML(key){
           +   '<button type="button" class="idr-eb" data-idrsecdel="' + si + '" title="이 구분을 통째로 뺍니다">구분 빼기</button>'
           + '</div>'
           + (s.items || []).map(function(it, ii){
-              return '<div class="idr-ed-it">'
+              return '<div class="idr-ed-it" data-idrpid="' + esc(it.pid || "") + '"'
+                +   ' data-idrcaps="' + esc(JSON.stringify(it.caps || {})) + '">'
                 + '<span class="n">' + (ii + 1) + '</span>'
                 + '<div>'
                 +   '<input data-idrt="' + si + '::' + ii + '" value="' + esc(it.t || "") + '" placeholder="지시 항목" />'
                 +   '<textarea data-idrsub="' + si + '::' + ii + '" rows="2"'
                 +     ' placeholder="세부내용 — 한 줄에 하나씩 (현황 : … / 요청 : …)">' + esc((it.sub || []).join("\n")) + '</textarea>'
+                +   idrPhHTML(key, si, ii, it)
                 + '</div>'
                 + '<button type="button" class="x" data-idritdel="' + si + '::' + ii + '" title="이 항목 빼기">✕</button>'
                 + '</div>';
@@ -9207,7 +9298,17 @@ function idrGrab(key){
   wrap.querySelectorAll("[data-idrt]").forEach(function(el){
     const p = el.dataset.idrt.split("::");
     if(!secs[+p[0]]) return;
-    secs[+p[0]].items[+p[1]] = { t: el.value, sub: [] };
+    const 칸 = el.closest(".idr-ed-it");
+    const it = { t: el.value, sub: [] };
+    if(칸){
+      const pid = 칸.dataset.idrpid || (칸.querySelector("[data-idrph]") || {}).dataset?.pid || "";
+      if(pid) it.pid = pid;
+      try {
+        const c = JSON.parse(칸.dataset.idrcaps || "{}");
+        if(c && Object.keys(c).length) it.caps = c;
+      } catch(e){}
+    }
+    secs[+p[0]].items[+p[1]] = it;
   });
   wrap.querySelectorAll("[data-idrsub]").forEach(function(el){
     const p = el.dataset.idrsub.split("::");
@@ -9216,11 +9317,376 @@ function idrGrab(key){
     it.sub = String(el.value || "").split("\n").map(function(s){ return s.trim(); }).filter(Boolean);
   });
   return secs.filter(Boolean).map(function(s){
-    return { sec: s.sec, items: (s.items || []).filter(Boolean).filter(function(it){ return (it.t || "").trim() || it.sub.length; }) };
+    return { sec: s.sec, items: (s.items || []).filter(Boolean).filter(function(it){
+      return (it.t || "").trim() || it.sub.length || it.pid; }) };
   }).filter(function(s){ return (s.sec || "").trim() || s.items.length; });
 }
 function idrRedraw(key){
   if(typeof aRefresh === "function") aRefresh(key);
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   개선지시서 지시 항목에 붙는 현장 사진 (2026-12-10)
+
+   · 사진은 항목 객체에 매인다 — 항목에 `pid` 를 하나 달고, 사진 곳간 이름은
+     `<감사열쇠>::idr::<pid>`. 항목을 더하거나 빼도 사진이 섞이지 않는다.
+   · 몸은 이미 있는 사진 층(IndexedDB + 함께 보는 서버)이 그대로 맡는다
+     — aPicAdd / aPicLive / aPicOff / asvFileQ.
+   · 올릴 때 브라우저에서 장변 1200px · JPEG 0.8 로 줄여 담는다.
+   · 설명(캡션)은 지시서 자료(`aNote[key].idr.data`) 안 `it.caps` 에 넣는다
+     — 서버로 함께 오가므로 따로 손볼 곳이 없다.
+   ════════════════════════════════════════════════════════════════════════ */
+
+const IDR_LONG = 1200;                 /* 장변 최대 (px) */
+const IDR_Q = 0.8;                     /* JPEG 품질 */
+
+function idrPid(){
+  return "i" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+function idrBag(key, pid){ return key + "::idr::" + pid; }
+
+/* ADOC_SEED 에 박아 둔 지적사항을 지시서 꼴(구분/항목)로 바꾼다 */
+function idrFromSeed(key){
+  const f = (typeof ADOC_SEED !== "undefined" && ADOC_SEED[key] && ADOC_SEED[key].cfF) || null;
+  if(!f || !f.length) return null;
+  const out = [], seen = {};
+  f.forEach(function(x){
+    const c = x.cat || "기타";
+    let g = seen[c];
+    if(!g){ g = seen[c] = { sec: c, items: [] }; out.push(g); }
+    const sub = [];
+    const 넣 = function(t, v){
+      const z = String(v == null ? "" : v).trim();
+      if(!z) return;
+      z.split("\n").forEach(function(ln, i){
+        sub.push(i ? "        " + ln.trim() : t + " : " + ln.trim());
+      });
+    };
+    넣("현황", x.now);
+    넣("요청", x.ask);
+    g.items.push({ t: x.title || "", sub: sub });
+  });
+  return out;
+}
+
+/* 사진을 붙인 적이 있는 항목만 pid 를 갖는다 — 붙이는 그 때 달아 준다 */
+function idrPidAt(key, si, ii, 만들기){
+  const now = idrGrab(key) || idrOf(key) || [];
+  const s = now[si];
+  if(!s || !s.items || !s.items[ii]) return null;
+  let pid = s.items[ii].pid;
+  if(!pid && 만들기){
+    pid = s.items[ii].pid = idrPid();
+    idrPut(key, now);
+  }
+  return pid || null;
+}
+
+/* 장변 1200px · JPEG 0.8 로 줄인다 — 원본이 더 작으면 그대로 둔다 */
+function idrShrink(file){
+  return new Promise(function(done){
+    if(!file || !/^image\//.test(file.type || "")) return done(null);
+    if(/svg|gif/i.test(file.type)) return done(file);
+    const fr = new FileReader();
+    fr.onload = function(){
+      const im = new Image();
+      im.onload = function(){
+        const 배 = Math.min(1, IDR_LONG / Math.max(im.width, im.height));
+        if(배 >= 1 && file.size < 400 * 1024) return done(file);
+        const cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(im.width * 배));
+        cv.height = Math.max(1, Math.round(im.height * 배));
+        try {
+          const g = cv.getContext("2d");
+          g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+          g.drawImage(im, 0, 0, cv.width, cv.height);
+          cv.toBlob(function(b){
+            if(!b || b.size >= file.size) return done(file);
+            const nm = String(file.name || "사진").replace(/\.[^.]+$/, "") + ".jpg";
+            try { done(new File([b], nm, { type: "image/jpeg" })); }
+            catch(e){ b.name = nm; done(b); }
+          }, "image/jpeg", IDR_Q);
+        } catch(e){ done(file); }
+      };
+      im.onerror = function(){ done(file); };
+      im.src = fr.result;
+    };
+    fr.onerror = function(){ done(file); };
+    fr.readAsDataURL(file);
+  });
+}
+
+/* 한 항목의 사진 칸을 다시 그린다 — 적던 글은 건드리지 않는다 */
+function idrPhPaint(key, si, ii){
+  const wrap = document.querySelector('[data-idred="' + String(key).replace(/"/g, "&quot;") + '"]');
+  if(!wrap) return;
+  const box = wrap.querySelector('[data-idrph="' + si + "::" + ii + '"]');
+  if(!box) return;
+  const pid = box.dataset.pid || "";
+  const ps = pid ? aPicLive(idrBag(key, pid)) : [];
+  const caps = idrCapsAt(key, si, ii);
+  box.querySelector(".idr-ph-grid").innerHTML = ps.map(function(p){
+    return '<figure data-idrpic="' + esc(p.id) + '">'
+      + '<img src="' + (p.url || "") + '" alt="' + esc(p.name || "") + '" loading="lazy" />'
+      + '<button type="button" class="x" data-idrpicdel="' + esc(p.id) + '" title="이 사진 빼기">✕</button>'
+      + '<input class="cap" data-idrpiccap="' + esc(p.id) + '" value="' + esc(caps[p.id] || "")
+      +   '" placeholder="설명 (선택)" />'
+      + '</figure>';
+  }).join("");
+  const n = box.querySelector(".idr-ph-n");
+  if(n) n.textContent = ps.length ? ps.length + "장" : "";
+}
+function idrCapsAt(key, si, ii){
+  const now = idrOf(key) || [];
+  const s = now[si];
+  const it = s && s.items && s.items[ii];
+  return (it && it.caps) || {};
+}
+function idrCapMark(key, si, ii, caps){
+  const wrap = document.querySelector('[data-idred="' + String(key).replace(/"/g, "&quot;") + '"]');
+  const box = wrap && wrap.querySelector('[data-idrph="' + si + "::" + ii + '"]');
+  const 칸 = box && box.closest(".idr-ed-it");
+  if(칸) 칸.dataset.idrcaps = JSON.stringify(caps || {});
+}
+function idrCapPut(key, si, ii, pid, v){
+  const now = idrGrab(key) || idrOf(key) || [];
+  const s = now[si];
+  if(!s || !s.items || !s.items[ii]) return;
+  const it = s.items[ii];
+  it.caps = it.caps || {};
+  if(String(v || "").trim()) it.caps[pid] = String(v).trim();
+  else delete it.caps[pid];
+  idrCapMark(key, si, ii, it.caps);
+  idrPut(key, now);
+}
+
+/* 사진 넣기 — 단추 · 끌어다 놓기 · 붙여넣기 가 함께 쓴다 */
+async function idrPhAdd(key, si, ii, files){
+  const list = Array.prototype.slice.call(files || []).filter(function(f){
+    return f && /^image\//.test(f.type || "");
+  });
+  if(!list.length) return;
+  const pid = idrPidAt(key, si, ii, 1);
+  if(!pid){ alert("항목을 찾지 못했습니다."); return; }
+  const bag = idrBag(key, pid);
+  const wrap = document.querySelector('[data-idred="' + String(key).replace(/"/g, "&quot;") + '"]');
+  const box = wrap && wrap.querySelector('[data-idrph="' + si + "::" + ii + '"]');
+  const 말 = box && box.querySelector(".idr-ph-say");
+  if(box){
+    box.dataset.pid = pid;
+    const 칸 = box.closest(".idr-ed-it");
+    if(칸) 칸.dataset.idrpid = pid;
+  }
+  for(let i = 0; i < list.length; i++){
+    if(말) 말.textContent = "사진 담는 중 … (" + (i + 1) + "/" + list.length + ")";
+    const f = await idrShrink(list[i]);
+    if(f) await aPicAdd(bag, f);
+    idrPhPaint(key, si, ii);
+  }
+  if(말) 말.textContent = "";
+}
+
+/* 지시서 고치는 칸의 사진 영역 */
+function idrPhHTML(key, si, ii, it){
+  const pid = it.pid || "";
+  const ps = pid ? aPicLive(idrBag(key, pid)) : [];
+  const caps = it.caps || {};
+  return '<div class="idr-ph" data-idrph="' + si + "::" + ii + '" data-pid="' + esc(pid) + '">'
+    + '<div class="idr-ph-grid">'
+    +   ps.map(function(p){
+          return '<figure data-idrpic="' + esc(p.id) + '">'
+            + '<img src="' + (p.url || "") + '" alt="' + esc(p.name || "") + '" loading="lazy" />'
+            + '<button type="button" class="x" data-idrpicdel="' + esc(p.id) + '" title="이 사진 빼기">✕</button>'
+            + '<input class="cap" data-idrpiccap="' + esc(p.id) + '" value="' + esc(caps[p.id] || "")
+            +   '" placeholder="설명 (선택)" />'
+            + '</figure>';
+        }).join("")
+    + '</div>'
+    + '<div class="idr-ph-bar">'
+    +   '<button type="button" class="idr-ph-add" data-idrphadd="' + si + "::" + ii + '">＋ 사진 추가</button>'
+    +   '<span class="idr-ph-drop">여기로 끌어다 놓거나, 이 항목을 누른 뒤 <b>Ctrl+V</b></span>'
+    +   '<span class="idr-ph-n">' + (ps.length ? ps.length + "장" : "") + '</span>'
+    +   '<span class="idr-ph-say"></span>'
+    + '</div>'
+    + '<input type="file" accept="image/*" multiple hidden data-idrphfile="' + si + "::" + ii + '" />'
+    + '</div>';
+}
+
+/* ── 창에 붙는 손잡이 ───────────────────────────────────────── */
+let idrLastSpot = null;                 /* 마지막으로 만진 항목 — Ctrl+V 가 여기로 간다 */
+
+document.addEventListener("click", function(e){
+  const t = e.target;
+  if(!t || !t.closest) return;
+  const wrap = t.closest(".idr-ed");
+  if(!wrap) return;
+  const key = wrap.dataset.idred;
+
+  const add = t.closest("[data-idrphadd]");
+  if(add){
+    e.preventDefault(); e.stopPropagation();
+    const f = wrap.querySelector('[data-idrphfile="' + add.dataset.idrphadd + '"]');
+    if(f) f.click();
+    return;
+  }
+  const del = t.closest("[data-idrpicdel]");
+  if(del){
+    e.preventDefault(); e.stopPropagation();
+    const box = del.closest("[data-idrph]");
+    if(!box) return;
+    const p = box.dataset.idrph.split("::");
+    if(!confirm("이 사진을 뺍니다. 계속할까요?")) return;
+    aPicOff(idrBag(key, box.dataset.pid), del.dataset.idrpicdel).then(function(){
+      idrPhPaint(key, +p[0], +p[1]);
+    });
+    return;
+  }
+  const big = t.closest("[data-idrpic] img");
+  if(big){
+    e.preventDefault(); e.stopPropagation();
+    idrBig(big.getAttribute("src"), big.getAttribute("alt"));
+    return;
+  }
+  const it = t.closest("[data-idrph]");
+  if(it) idrLastSpot = { key: key, at: it.dataset.idrph };
+}, true);
+
+document.addEventListener("focusin", function(e){
+  const box = e.target && e.target.closest && e.target.closest(".idr-ed-it");
+  if(!box) return;
+  const ph = box.querySelector("[data-idrph]");
+  const wrap = box.closest(".idr-ed");
+  if(ph && wrap) idrLastSpot = { key: wrap.dataset.idred, at: ph.dataset.idrph };
+});
+
+document.addEventListener("change", function(e){
+  const f = e.target && e.target.closest && e.target.closest("[data-idrphfile]");
+  if(f){
+    const wrap = f.closest(".idr-ed");
+    const p = f.dataset.idrphfile.split("::");
+    idrPhAdd(wrap.dataset.idred, +p[0], +p[1], f.files);
+    f.value = "";
+    return;
+  }
+  const cap = e.target && e.target.closest && e.target.closest("[data-idrpiccap]");
+  if(cap){
+    const box = cap.closest("[data-idrph]");
+    const wrap = cap.closest(".idr-ed");
+    if(!box || !wrap) return;
+    const p = box.dataset.idrph.split("::");
+    idrCapPut(wrap.dataset.idred, +p[0], +p[1], cap.dataset.idrpiccap, cap.value);
+  }
+});
+
+["dragenter", "dragover"].forEach(function(ev){
+  document.addEventListener(ev, function(e){
+    const box = e.target && e.target.closest && e.target.closest("[data-idrph]");
+    if(!box) return;
+    e.preventDefault();
+    box.classList.add("over");
+  });
+});
+document.addEventListener("dragleave", function(e){
+  const box = e.target && e.target.closest && e.target.closest("[data-idrph]");
+  if(box) box.classList.remove("over");
+});
+document.addEventListener("drop", function(e){
+  const box = e.target && e.target.closest && e.target.closest("[data-idrph]");
+  if(!box) return;
+  e.preventDefault(); e.stopPropagation();
+  box.classList.remove("over");
+  const wrap = box.closest(".idr-ed");
+  if(!wrap) return;
+  const p = box.dataset.idrph.split("::");
+  idrPhAdd(wrap.dataset.idred, +p[0], +p[1], (e.dataTransfer || {}).files);
+});
+document.addEventListener("paste", function(e){
+  if(!idrLastSpot) return;
+  const wrap = document.querySelector('[data-idred="'
+    + String(idrLastSpot.key).replace(/"/g, "&quot;") + '"]');
+  if(!wrap) { idrLastSpot = null; return; }
+  const items = (e.clipboardData || {}).items || [];
+  const fs = [];
+  for(let i = 0; i < items.length; i++){
+    if(items[i].kind === "file" && /^image\//.test(items[i].type || "")){
+      const f = items[i].getAsFile();
+      if(f) fs.push(f);
+    }
+  }
+  if(!fs.length) return;
+  e.preventDefault();
+  const p = idrLastSpot.at.split("::");
+  idrPhAdd(idrLastSpot.key, +p[0], +p[1], fs);
+});
+
+document.addEventListener("click", function(e){
+  const im = e.target && e.target.closest && e.target.closest(".idr-see img");
+  if(!im) return;
+  e.preventDefault(); e.stopPropagation();
+  idrBig(im.getAttribute("src"), im.getAttribute("alt"));
+}, true);
+
+/* 보기 화면에 붙는 사진 띠 — 누르면 크게 */
+function idrSeeHTML(key, it){
+  if(!it || !it.pid) return "";
+  const ps = aPicLive(idrBag(key, it.pid));
+  if(!ps.length) return "";
+  const caps = it.caps || {};
+  return '<div class="idr-see">' + ps.map(function(p){
+    return '<figure data-idrpic="' + esc(p.id) + '">'
+      + '<img src="' + (p.url || "") + '" alt="' + esc(p.name || "") + '" loading="lazy" />'
+      + (caps[p.id] ? '<figcaption>' + esc(caps[p.id]) + '</figcaption>' : "")
+      + '</figure>';
+  }).join("") + '</div>';
+}
+
+/* 크게 보기 */
+function idrBig(src, alt){
+  if(!src) return;
+  const old = document.getElementById("idr-big");
+  if(old) old.remove();
+  const d = document.createElement("div");
+  d.id = "idr-big";
+  d.innerHTML = '<img src="' + esc(src) + '" alt="' + esc(alt || "") + '" />'
+    + '<button type="button" class="x" title="닫기">✕</button>';
+  d.addEventListener("click", function(){ d.remove(); });
+  document.body.appendChild(d);
+  const esc닫기 = function(ev){
+    if(ev.key === "Escape"){ d.remove(); document.removeEventListener("keydown", esc닫기); }
+  };
+  document.addEventListener("keydown", esc닫기);
+}
+
+/* ── 세 문서가 함께 보는 사진 ────────────────────────────────
+   「지적 현장 사진(f)」 은 지시서에 붙인 것과 지적사항 카드에 붙인 것을 함께 본다. */
+function aFixPics(key, it, g){
+  const out = [];
+  try {
+    if(g === "f" && it && it.pid) out.push.apply(out, aPicLive(idrBag(key, it.pid)));
+    if(it && it.id) out.push.apply(out, aPicLive(aPicBagOf(ADOC_ITEM.cfF, key, "cfF", it.id, g)));
+  } catch(e){}
+  return out;
+}
+/* 사진 설명 — 지시서에 적어 둔 것 */
+function aFixCap(it, p){
+  return (it && it.caps && it.caps[p.id]) || "";
+}
+/* 양식에 들어갈 사진 — 한 장이면 큼직하게, 두 장부터는 가로 두 칸씩 */
+function aShotsHTML(ps, it){
+  if(!ps || !ps.length) return "";
+  const 한칸 = function(p){
+    const cap = aFixCap(it, p);
+    return '<img src="' + esc(p.url || "") + '" alt="" />'
+      + (cap ? '<figcaption>' + esc(cap) + '</figcaption>' : "");
+  };
+  if(ps.length === 1) return '<div class="sh1"><figure>' + 한칸(ps[0]) + '</figure></div>';
+  let body = "";
+  for(let i = 0; i < ps.length; i += 2){
+    body += '<tr><td><figure>' + 한칸(ps[i]) + '</figure></td>'
+      + '<td>' + (ps[i + 1] ? '<figure>' + 한칸(ps[i + 1]) + '</figure>' : "") + '</td></tr>';
+  }
+  return '<table class="shg"><colgroup><col style="width:50%"><col style="width:50%"></colgroup>'
+    + body + '</table>';
 }
 
 document.addEventListener("click", function(e){
@@ -9304,6 +9770,7 @@ function issueDirectHTML(key){
         <div class="idr-body">
           <div class="idr-t">${esc(it.t)}</div>
           ${it.sub.length?`<ul class="idr-sub">${it.sub.map(v=>`<li>${esc(v)}</li>`).join("")}</ul>`:""}
+          ${idrSeeHTML(key, it)}
         </div>
       </div>`).join("")}
     </div>`).join("")}
@@ -10328,7 +10795,7 @@ function aDocCss(sec){
   + '*{ box-sizing:border-box; letter-spacing:normal; word-spacing:normal;'
   +   ' font-variant-ligatures:none; font-kerning:none; }'
   + 'html{ margin:0; padding:0; background:#FFFFFF;'
-  +   ' -webkit-print-color-adjust:exact; print-color-adjust:exact; --bpt:' + G.bd + 'pt; }'
+  +   ' -webkit-print-color-adjust:exact; print-color-adjust:exact; --bpt:' + G.bd + 'pt; --shh:46mm; }'
   + 'body{ margin:0; padding:0; background:#FFFFFF; width:' + aDocW(sec) + 'mm; color:#000;'
   +   ' font-family:"맑은 고딕","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;'
   +   ' font-size:' + G.vl + 'pt; line-height:1.5;'
@@ -10379,6 +10846,18 @@ function aDocCss(sec){
   + '.kv > tbody > tr > td{ border:0; padding:0 0 .2mm; vertical-align:top;'
   +   ' line-height:1.5; font-size:inherit; font-weight:inherit; }'
   + '.kv > tbody > tr > td.k{ width:1%; white-space:nowrap; padding-right:1.3mm; }'
+  + '.sh1{ margin:1.6mm 0 1mm 4mm; break-inside:avoid; page-break-inside:avoid; }'
+  + '.sh1 figure{ margin:0; }'
+  + '.sh1 img{ max-width:65%; max-height:var(--shh, 46mm); object-fit:contain;'
+  +   ' border:0.25mm solid #E2E8F0; }'
+  + '.shg{ width:calc(100% - 4mm); margin:1.6mm 0 1mm 4mm; table-layout:fixed;'
+  +   ' break-inside:avoid; page-break-inside:avoid; }'
+  + '.shg td{ border:0; padding:0 2.4mm 2.4mm 0; vertical-align:top; }'
+  + '.shg tr{ break-inside:avoid; page-break-inside:avoid; }'
+  + '.shg figure{ margin:0; }'
+  + '.shg img{ width:100%; max-height:calc(var(--shh, 46mm) * 0.84); object-fit:contain;'
+  +   ' border:0.25mm solid #E2E8F0; }'
+  + 'figcaption{ font-size:7.5pt; color:#444; margin-top:.7mm; line-height:1.35; }'
   + '.shots{ margin:1.2mm 0 .3mm; }'
   + '.shots img{ max-width:60mm; max-height:44mm; border:0.2mm solid #999;'
   +   ' margin:0 1.8mm 1.2mm 0; }'
@@ -10388,8 +10867,8 @@ function aDocCss(sec){
   + '.to i{ font-style:normal; }'
   + '.s4{ width:100%; table-layout:fixed; margin:0; }'
   + '.s4 > tbody > tr > td{ border:0; padding:0; vertical-align:middle; line-height:1.4; }'
-  + '.s4 > tbody > tr > td.k{ width:60.74%; text-align:right; padding-right:2mm; }'
-  + '.s4 > tbody > tr > td.v{ width:39.26%; text-align:right; padding-right:1.5mm; }'
+  + '.s4 > tbody > tr > td.k{ width:61.54%; text-align:right; padding-right:2mm; }'
+  + '.s4 > tbody > tr > td.v{ width:38.46%; text-align:right; padding-right:1.5mm; }'
   /* 평가서 — 평가결과 · 결재 */
   + '.rsw{ break-inside:avoid; page-break-inside:avoid; }'
   + '.s5{ width:100%; table-layout:fixed; margin:0; }'
@@ -10441,7 +10920,7 @@ function aPdfCF(key){
   const 결과 = aDocList(key, "cfR").length ? aXlText(key, "cfR") : V("result");
   const 지적 = aFixBodyHTML(key, 0);
   return '<table class="bx">'
-    + '<colgroup><col style="width:9.69%"><col style="width:7.86%"><col style="width:82.45%"></colgroup>'
+    + '<colgroup><col style="width:11.54%"><col style="width:7.69%"><col style="width:80.77%"></colgroup>'
     + '<tr' + aH(16.5) + '><td class="pad" colspan="3"></td></tr>'
     + '<tr' + aH(34.5) + '><td class="Dt" colspan="3">화장품제조업자의 제조·품질관리의 확인서</td></tr>'
     + '<tr class="ru"' + aH(16.5) + '><td class="pad" colspan="3"></td></tr>'
@@ -10466,8 +10945,8 @@ function aPdfCF(key){
     /* 결재표 — 양식 그대로 다섯 칸 (구분 · 직책 · 성명 · 서명 · 일자) */
     + '<div class="gap" style="height:' + (17.2 / 72 * 25.4).toFixed(2) + 'mm"></div>'
     + '<table class="bx sign2">'
-    + '<colgroup><col style="width:17.55%"><col style="width:19.63%"><col style="width:19.63%">'
-    +   '<col style="width:23.56%"><col style="width:19.63%"></colgroup>'
+    + '<colgroup><col style="width:19.23%"><col style="width:19.23%"><col style="width:19.23%">'
+    +   '<col style="width:23.08%"><col style="width:19.23%"></colgroup>'
     + '<tr' + aH(30) + '><td class="i lb">구    분</td><td class="i lb">직    책</td>'
     +   '<td class="i lb">성    명</td><td class="i lb">서    명</td><td class="i lb">일    자</td></tr>'
     + '<tr' + aH(30) + '><td class="i lb">작성자</td><td class="i lb">' + xP(V("wRole")) + '</td>'
@@ -10506,7 +10985,7 @@ function aPdfCI(key){
     +     esc(xKorDate(V("at") || aDocVal(key, "cf", "at"))) + '</td></tr></table>'
     + '</td></tr>'
     + '<tr' + aH(30) + '><td class="vl">2. 개선 사항</td></tr>'
-    + '<tr><td class="vl tv grow" style="padding:0 1.8mm 3mm 3.4mm">'
+    + '<tr><td class="vl tv grow" style="padding:0 1.8mm 3mm 7.8mm">'
     +   aFixBodyHTML(key, 1) + '</td></tr>'
     + '<tr class="rt"' + aH(120) + '><td style="padding:3.5mm 0 3mm"><table class="s4">'
     +   줄("작성일자", xKorDate(V("wAt")))
@@ -10526,14 +11005,7 @@ function aPdfER(key){
   const co = String(key).split("|")[2] || "";
   const 짝 = aFixPairs(key);
   const D = ADOC_ITEM.cfF;
-  const 사진 = function(it, g){
-    if(!it.id) return "";
-    const ps = aPicOf(aPicBagOf(D, key, "cfF", it.id, g));
-    if(!ps.length) return "";
-    return '<div class="shots">' + ps.map(function(p){
-      return '<img src="' + esc(p.url || "") + '" alt="" />';
-    }).join("") + '</div>';
-  };
+  const 사진 = function(it, g){ return aShotsHTML(aFixPics(key, it, g), it); };
   const 한줄 = function(t){
     return String(t == null ? "" : t).replace(/\r/g, "").split("\n")
       .map(function(x){ return x.trim(); }).filter(Boolean).join(" / ");
@@ -10557,8 +11029,8 @@ function aPdfER(key){
     : '<tr class="grow"><td class="i pc" colspan="3">&nbsp;</td>'
       + '<td class="i pc">&nbsp;</td></tr>';
   return '<table class="bx">'
-    + '<colgroup><col style="width:9.69%"><col style="width:7.86%">'
-    +   '<col style="width:31.41%"><col style="width:51.04%"></colgroup>'
+    + '<colgroup><col style="width:11.54%"><col style="width:7.69%">'
+    +   '<col style="width:30.77%"><col style="width:50%"></colgroup>'
     + '<tr' + aH(16.5) + '><td class="pad" colspan="4"></td></tr>'
     + '<tr' + aH(34.5) + '><td class="Dt" colspan="4">화장품제조업자의 제조·품질관리 개선결과 평가서</td></tr>'
     + '<tr class="ru"' + aH(16.5) + '><td class="pad" colspan="4"></td></tr>'
@@ -10584,8 +11056,8 @@ function aPdfER(key){
     +   '<div style="margin-bottom:6mm">' + xP(V("result")) + '</div>'
     + '</div></td></tr>'
     + '<tr' + aH(60) + '><td colspan="4" class="tv" style="padding:0 0 2mm"><div class="rsw"><table class="s5">'
-    +   '<colgroup><col style="width:21.47%"><col style="width:15.71%"><col style="width:11.78%">'
-    +     '<col style="width:27.48%"><col style="width:23.56%"></colgroup>'
+    +   '<colgroup><col style="width:23.08%"><col style="width:15.38%"><col style="width:11.54%">'
+    +     '<col style="width:26.92%"><col style="width:23.08%"></colgroup>'
     +   '<tr style="height:9mm"><td>작성자</td><td>' + xP(V("wName")) + '</td>'
     +     '<td><span class="sgt">(서명)</span>' + xImg(V("wName"), 8) + '</td><td></td>'
     +     '<td class="d">' + esc(xKorDate(V("wAt"))) + '</td></tr>'
@@ -10598,14 +11070,9 @@ function aPdfER(key){
 
 /* 개선 사항 본문 — 확인서 [개선 지적 사항] · 개선지시서 [2. 개선 사항] 이 함께 쓴다 */
 function aFixBodyHTML(key, 사진){
-  const D = ADOC_ITEM.cfF;
   const sh = function(it){
-    if(!사진 || !it.id) return "";
-    const ps = aPicOf(aPicBagOf(D, key, "cfF", it.id, "f"));
-    if(!ps.length) return "";
-    return '<div class="shots">' + ps.map(function(p){
-      return '<img src="' + esc(p.url || "") + '" alt="" />';
-    }).join("") + '</div>';
+    if(!사진) return "";
+    return aShotsHTML(aFixPics(key, it, "f"), it);
   };
   const G = aFixGroups(key);
   if(!G.length) return "";
@@ -10767,6 +11234,8 @@ function aPdfOpen(key, sec){
       const 목표 = availPx - 24;          /* 쪽 경계에서 한 줄이 밀리지 않게 여유를 둔다 */
       for(let pt = G.bd; pt >= 6.4; pt -= 0.5){
         뿌리.style.setProperty("--bpt", pt + "pt");
+        /* 사진도 글과 같은 비율로 줄인다 — 안 그러면 사진만 커 보인다 */
+        뿌리.style.setProperty("--shh", Math.max(18, 46 * (pt / G.bd)).toFixed(1) + "mm");
         for(let k = 1; k >= 0.44; k -= 0.06){
           높이쓰기(k);
           if(dd.body.scrollHeight <= 목표) return;
@@ -10848,13 +11317,14 @@ const XL_SIGH = 330000;                       /* 서명 높이 — 약 0.9cm */
 function xDrawXML(sigs){
   let body = "";
   sigs.forEach(function(s, i){
-    const cy = XL_SIGH, cx = Math.round(cy * s.sig.w / s.sig.h);
+    const cy = s.cy || XL_SIGH;
+    const cx = s.cx || Math.round(cy * s.sig.w / s.sig.h);
     body += '<xdr:oneCellAnchor>'
       + '<xdr:from><xdr:col>' + s.col + '</xdr:col><xdr:colOff>' + s.colOff + '</xdr:colOff>'
       + '<xdr:row>' + s.row + '</xdr:row><xdr:rowOff>' + s.rowOff + '</xdr:rowOff></xdr:from>'
       + '<xdr:ext cx="' + cx + '" cy="' + cy + '"/>'
       + '<xdr:pic><xdr:nvPicPr>'
-      + '<xdr:cNvPr id="' + (i + 2) + '" name="서명 ' + (i + 1) + '"/>'
+      + '<xdr:cNvPr id="' + (i + 2) + '" name="' + xEsc(s.nm || ("서명 " + (i + 1))) + '"/>'
       + '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>'
       + '<xdr:blipFill>'
       + '<a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId' + (i + 1) + '"/>'
@@ -10869,7 +11339,7 @@ function xDrawXML(sigs){
 }
 
 /* 고른 장에 서명 그림을 얹는다 — 이름을 모르는 자리는 그냥 빈다 */
-function xSignAdd(files, plan, down){
+function xSignAdd(files, plan, down, 사진){
   const dec = new TextDecoder("utf-8");
   const at = {};
   files.forEach(function(f, i){ at[f.name] = i; });
@@ -10885,6 +11355,15 @@ function xSignAdd(files, plan, down){
       if(sig) sigs.push({ sig: sig, col: spots[i].col, colOff: spots[i].colOff,
                           row: spots[i].row + ((down && down[no]) || 0), rowOff: spots[i].rowOff });
     });
+    /* 이 장에 앉힐 현장 사진 */
+    const pics = (사진 && 사진[no]) || [];
+    pics.forEach(function(p){
+      const 몸 = _xlPic[p.id];
+      if(!몸) return;
+      sigs.push({ cx: p.cx, cy: p.cy, col: p.col, colOff: p.colOff,
+                  row: p.row, rowOff: p.rowOff, nm: p.nm,
+                  u8: 몸.u8, ext: /png/i.test(몸.type) ? "png" : "jpg" });
+    });
     if(!sigs.length) return;
     any = true;
 
@@ -10895,11 +11374,12 @@ function xSignAdd(files, plan, down){
         + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         + sigs.map(function(s, i){
             return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"'
-              + ' Target="../media/sg' + no + (i + 1) + '.png"/>';
+              + ' Target="../media/sg' + no + (i + 1) + '.' + (s.ext || "png") + '"/>';
           }).join("")
         + '</Relationships>' });
     sigs.forEach(function(s, i){
-      files.push({ name: "xl/media/sg" + no + (i + 1) + ".png", data: xB64(s.sig.b) });
+      files.push({ name: "xl/media/sg" + no + (i + 1) + "." + (s.ext || "png"),
+                   data: s.u8 ? s.u8 : xB64(s.sig.b) });
     });
 
     /* 장에 그림을 매단다 */
@@ -10923,6 +11403,9 @@ function xSignAdd(files, plan, down){
     let cx2 = txt(files[at["[Content_Types].xml"]].data);
     if(cx2.indexOf('Extension="png"') < 0){
       cx2 = cx2.replace("<Default", '<Default Extension="png" ContentType="image/png"/><Default');
+    }
+    if(cx2.indexOf('Extension="jpg"') < 0){
+      cx2 = cx2.replace("<Default", '<Default Extension="jpg" ContentType="image/jpeg"/><Default');
     }
     cx2 = cx2.replace("</Types>",
       '<Override PartName="/' + dn + '" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
@@ -11006,6 +11489,124 @@ function xSignCol(s1){
   return s1.replace(/<mergeCells count="(\d+)"/, function(a, n){
     return '<mergeCells count="' + (+n + 3) + '"';
   });
+}
+
+/* ══════ 엑셀 개선지시서 — 항목 바로 아래에 현장 사진 (2026-12-10) ══════
+   양식의 「2. 개선 사항」 은 B12:Z31 한 칸이라 줄을 새로 끼우면 양식이 깨진다.
+   그래서 ① 글 사이에 사진 자리만큼 빈 줄을 넣어 자리를 비우고
+          ② 그 자리에 그림을 띄워 앉힌다(oneCellAnchor).
+   줄을 늘리지 않으므로 아래 결재칸은 저절로 밀려 내려간다.                 */
+
+/* 양식의 칸은 모두 너비 3.5 = 30px. 사진 높이는 pt. */
+const XLP = { h: 120, gap: 6, line: 14.6, cols: 25, colpx: 30, px: 9525, pt: 12700 };
+
+let _xlPic = {};                     /* 뽑기 직전에 채워 둔다 : 사진id → {u8,w,h,type} */
+
+/* 사진 몸과 크기를 미리 받아 둔다 — 엑셀을 짜는 동안은 기다릴 수 없다 */
+async function xlPicLoad(key){
+  _xlPic = {};
+  const 벌 = [];
+  aFixAll(key).forEach(function(it){
+    aFixPics(key, it, "f").forEach(function(p){ 벌.push(p); });
+    aFixPics(key, it, "a").forEach(function(p){ 벌.push(p); });
+  });
+  for(const p of 벌){
+    if(_xlPic[p.id]) continue;
+    let blob = p.blob || null;
+    if(!blob && p.url){
+      try { blob = await (await fetch(p.url)).blob(); } catch(e){}
+    }
+    if(!blob) continue;
+    let u8 = null;
+    try { u8 = new Uint8Array(await blob.arrayBuffer()); } catch(e){ continue; }
+    const wh = await new Promise(function(ok){
+      const im = new Image();
+      im.onload = function(){ ok({ w: im.naturalWidth || 800, h: im.naturalHeight || 600 }); };
+      im.onerror = function(){ ok({ w: 800, h: 600 }); };
+      try { im.src = URL.createObjectURL(blob); } catch(e){ ok({ w: 800, h: 600 }); }
+    });
+    _xlPic[p.id] = { u8: u8, w: wh.w, h: wh.h, type: blob.type || "image/jpeg" };
+  }
+}
+
+/* 한 항목에 붙은 사진이 차지할 줄 수 (빈 줄로 자리를 비워 둔다) */
+function xlPicLines(n){
+  if(!n) return 0;
+  const 단 = Math.ceil(n / 2);
+  return Math.ceil((단 * (XLP.h + XLP.gap) + XLP.gap) / XLP.line);
+}
+
+/* 「2. 개선 사항」 글을 짜면서, 사진이 들어갈 줄 자리를 함께 적어 돌려준다 */
+function xlFixTextWithGaps(key){
+  const 줄 = [];
+  const 자리 = [];                   /* {line, pics:[사진]} */
+  aFixGroups(key).forEach(function(g, gi){
+    if(gi) 줄.push("");
+    줄.push((gi + 1) + ". " + g.cat);
+    g.items.forEach(function(it, i){
+      줄.push(" " + (i + 1) + ") " + String(it.title || "").trim());
+      const 묶 = function(t, v){
+        const s = String(v == null ? "" : v).trim();
+        if(!s) return;
+        const 머리 = " - " + t + ": ";
+        s.split("\n").forEach(function(x, j){
+          줄.push((j ? " ".repeat(머리.length) : 머리) + x.trim());
+        });
+      };
+      묶("현황", it.now);
+      묶("요청", it.ask);
+      const ps = aFixPics(key, it, "f").filter(function(p){ return _xlPic[p.id]; });
+      if(ps.length){
+        자리.push({ line: 줄.length, pics: ps, it: it });
+        for(let k = 0; k < xlPicLines(ps.length); k++) 줄.push("");
+      }
+      줄.push("");
+    });
+  });
+  while(줄.length && !줄[줄.length - 1]) 줄.pop();
+  return { text: 줄.join("\n"), spots: 자리 };
+}
+
+/* 줄 번호(글 기준)를 「몇째 줄 · 그 안 몇 pt」 로 바꾼다 */
+function xlRowAt(xml, from, to, yPt){
+  let acc = 0;
+  for(let r = from; r <= to; r++){
+    const h = xRowH(xml, r);
+    if(yPt < acc + h) return { row: r - 1, off: Math.max(0, yPt - acc) };   /* 0부터 센다 */
+    acc += h;
+  }
+  return { row: to - 1, off: 0 };
+}
+
+/* 사진을 앉힐 자리를 잰다 — 엑셀 그림은 (칸, 칸 안 치우침) 으로 매단다 */
+function xlPicSpots(s2, spots, cap){
+  const out = [];
+  const 폭EMU = XLP.cols * XLP.colpx * XLP.px;          /* B~Z 전체 폭 */
+  const 칸폭 = Math.floor(폭EMU / 2) - 6 * XLP.px;      /* 두 칸으로 나눈 한 칸 */
+  spots.forEach(function(sp){
+    sp.pics.forEach(function(p, i){
+      const 정 = _xlPic[p.id];
+      if(!정) return;
+      const 단 = Math.floor(i / 2), 옆 = i % 2;
+      const yPt = (sp.line * XLP.line) + 4 + 단 * (XLP.h + XLP.gap);
+      const at = xlRowAt(s2, 12, 31, yPt);
+      let cy = Math.round(XLP.h * XLP.pt);
+      let cx = Math.round(cy * (정.w / 정.h));
+      if(cx > 칸폭){ cx = 칸폭; cy = Math.round(cx * (정.h / 정.w)); }
+      out.push({ id: p.id, cx: cx, cy: cy,
+                 col: 1,                                   /* B 칸(0부터) */
+                 colOff: 옆 ? Math.floor(폭EMU / 2) : 2 * XLP.px,
+                 row: at.row, rowOff: Math.round(at.off * XLP.pt),
+                 nm: "현장사진 " + (out.length + 1) });
+    });
+  });
+  return out;
+}
+
+/* 사진 몸을 먼저 받아 두고 엑셀을 짠다 */
+async function aXlDocsGo(key, only){
+  try { await xlPicLoad(key); } catch(e){ _xlPic = {}; }
+  return aXlDocs(key, only);
 }
 
 function aXlDocs(key, only){
@@ -11098,7 +11699,16 @@ function aXlDocs(key, only){
   /* 지적 사항은 세 문서가 한 벌을 함께 쓴다 */
   const cfF = aFixText(key);
   s1 = xS11(xFit(xSet(s1, "F17", cfF), 17, 21, cfF, 50), "F17", SY);
-  s2 = xS11(xFit(xSet(s2, "B12", cfF), 12, 31, cfF, 64), "B12", SY);
+  /* 개선 사항 — 사진이 붙은 항목은 그 아래에 자리를 비워 두고 그림을 앉힌다 */
+  let 사진자리 = null;
+  const 있나 = Object.keys(_xlPic || {}).length > 0;
+  if(있나){
+    const 짜 = xlFixTextWithGaps(key);
+    s2 = xS11(xFit(xSet(s2, "B12", 짜.text), 12, 31, 짜.text, 64), "B12", SY);
+    사진자리 = { 2: xlPicSpots(s2, 짜.spots, 64) };
+  } else {
+    s2 = xS11(xFit(xSet(s2, "B12", cfF), 12, 31, cfF, 64), "B12", SY);
+  }
 
   /* 네모는 따로 두르지 않는다 — 양식이 이미 두른 것만 쓴다.
      실제 문서를 보면 개선 사항 자리에는 네모가 없다. */
@@ -11146,7 +11756,8 @@ function aXlDocs(key, only){
              : (no === 2) ? [V("ci", "wName"), V("ci", "mName")]
              :              [V("er", "wName"), V("er", "mName")];
   });
-  files = xSignAdd(files, plan, { 1: d1, 2: d2, 3: 0 });
+  files = xSignAdd(files, plan, { 1: d1, 2: d2, 3: 0 },
+                   (사진자리 && (!only || XL_SHEET[only] === 2)) ? 사진자리 : null);
 
   xSave(xzWrite(files), xName(title + "_" + co + (at ? "_" + at : "")) + ".xlsx");
 }
@@ -11361,7 +11972,7 @@ document.addEventListener("click", function(e){
   const was = b.textContent;
   b.disabled = true; b.textContent = "만드는 중…";
   setTimeout(function(){
-    try { if(kind === "eval") aXlEval(key); else aXlDocs(key, XL_SHEET[kind] ? kind : null); }
+    try { if(kind === "eval") aXlEval(key); else aXlDocsGo(key, XL_SHEET[kind] ? kind : null); }
     catch(err){ alert("엑셀을 만들지 못했습니다 — " + err.message); }
     b.disabled = false; b.textContent = was;
   }, 20);
