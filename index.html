@@ -2289,6 +2289,16 @@
   .idr-ed-it .x{ border:0; background:none; color:var(--muted); cursor:pointer; font-size:15px; margin-top:3px; }
   .idr-ed-it .x:hover{ color:#c0392b; }
   /* ── 지시 항목에 붙는 현장 사진 (2026-12-10) ── */
+  /* 세 문서 한 파일로 받는 띠 (2026-12-11) */
+  .allbar{ display:flex; align-items:center; gap:9px; margin:0 0 12px; padding:9px 13px;
+           border:1px solid var(--line, #d8dbe2); border-radius:11px;
+           background:var(--accent-tint, #eef2ff); }
+  .allbar-t{ font-size:13.5px; font-weight:700; color:var(--accent-strong, #4338ca);
+             margin-right:auto; }
+  .allbar-b{ border:1px solid var(--accent, #4f46e5); background:#fff;
+             color:var(--accent-strong, #4338ca); border-radius:8px; padding:5px 13px;
+             font-size:12.5px; font-weight:700; cursor:pointer; }
+  .allbar-b:hover{ background:var(--accent, #4f46e5); color:#fff; }
   .idr-ph{ margin:7px 0 2px; padding:7px 8px; border:1px dashed var(--line, #d8dbe2);
            border-radius:9px; background:#fbfcfe; }
   .idr-ph.over{ border-color:var(--accent, #4f46e5); background:#eef2ff; }
@@ -4159,7 +4169,10 @@ function phaseHeadHTML(n, title, key){
   return `<div class="ph-row">${head}<span class="ph-btns">`
     + `<button type="button" class="db-xl ph-pdf" data-aphpdf="${n}" data-aphkey="${esc(key)}"`
     + ` title="${n === 1 ? "보내 드린 「방문실사 일정 안내」 양식 그대로 PDF 로 뽑습니다"
-                         : esc(title) + " 칸을 보이는 그대로 PDF 로 뽑습니다"}">PDF</button></span></div>`;
+                         : esc(title) + " 칸을 보이는 그대로 PDF 로 뽑습니다"}">PDF</button>`
+    + `<button type="button" class="db-xl ph-pdf" data-aphppt="${n}" data-aphkey="${esc(key)}"`
+    + ` title="${esc(title)} 칸을 보이는 그대로 파워포인트로 받습니다 (A4 세로 슬라이드)">PPT</button>`
+    + `</span></div>`;
 }
 
 /* ── 칸마다 PDF 로 뽑기 (2026-11-16 요청) ──────────────────────────
@@ -4371,13 +4384,25 @@ function aPdfGo(fr, 이름, 가로, key, 날, 맞춤, 꼬리, 여백){
           if(꼬리 && (꼬리.l || 꼬리.r)){
             const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
             const 여 = (꼬리 && 꼬리.ins) ? 꼬리.ins : (가로 ? 7 : 9);
-            const im = aPdfFootImg(꼬리.l, 꼬리.r, W - 여 * 2);
+            const 그림 = {};
+            const 꼬리글 = function(l){
+              if(그림[l] === undefined) 그림[l] = aPdfFootImg(l, 꼬리.r, W - 여 * 2);
+              return 그림[l];
+            };
+            const 쪽번호 = function(i){
+              if(!꼬리.마디 || !꼬리.마디.length) return 꼬리.l;
+              let v = 꼬리.l;
+              꼬리.마디.forEach(function(m){ if(i >= m.from && m.l) v = m.l; });
+              return v;
+            };
             const n = pdf.internal.getNumberOfPages();
             for(let i = 1; i <= n; i++){
               pdf.setPage(i);
+              const im = 꼬리글(쪽번호(i));
               if(im){ try { pdf.addImage(im, "PNG", 여, H - 8.5, W - 여 * 2, 5); } catch(e){} }
               /* 쪽을 넘긴 표의 윗 마감선 — 잘린 자리에는 가로선이 없다 */
-              const 별첨쪽 = 꼬리.apxFrom && i >= 꼬리.apxFrom;
+              let 별첨쪽 = !!(꼬리.apxFrom && i >= 꼬리.apxFrom);
+              if(꼬리.마디) 꼬리.마디.forEach(function(m){ if(m.from === i) 별첨쪽 = true; });
               if(i > 1 && !별첨쪽 && 여백 && 여백.length === 4){
                 try {
                   pdf.setDrawColor(34, 34, 34);
@@ -4407,10 +4432,246 @@ function aPdfGo(fr, 이름, 가로, key, 날, 맞춤, 꼬리, 여백){
   });
 }
 
+/* ══════ 화면 한 칸을 파워포인트(.pptx)로 (2026-12-11) ══════
+   PDF 와 같은 길로 화면을 그려 두고, 그림으로 떠서 A4 세로 슬라이드에 한 장씩 올린다.
+   책 만들기는 엑셀이 쓰는 지퍼(xzWrite)를 그대로 쓴다 — 바깥 꾸러미가 필요 없다.      */
+
+const PPT_W = 7560000, PPT_H = 10692000;        /* A4 세로 (210×297mm, EMU) */
+const PPT_PAD = 144000;                          /* 가장자리 4mm */
+
+function pptXml(s){ return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n' + s; }
+
+function pptTheme(){
+  const dk = function(n, v){ return '<a:' + n + '><a:srgbClr val="' + v + '"/></a:' + n + '>'; };
+  return pptXml('<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="olive">'
+    + '<a:themeElements><a:clrScheme name="olive">'
+    + dk("dk1", "000000") + dk("lt1", "FFFFFF") + dk("dk2", "1F3A5F") + dk("lt2", "EEECE1")
+    + dk("accent1", "4F46E5") + dk("accent2", "16A34A") + dk("accent3", "DC2626")
+    + dk("accent4", "F59E0B") + dk("accent5", "0EA5E9") + dk("accent6", "7C3AED")
+    + dk("hlink", "0563C1") + dk("folHlink", "954F72")
+    + '</a:clrScheme>'
+    + '<a:fontScheme name="olive">'
+    + '<a:majorFont><a:latin typeface="맑은 고딕"/><a:ea typeface="맑은 고딕"/><a:cs typeface=""/></a:majorFont>'
+    + '<a:minorFont><a:latin typeface="맑은 고딕"/><a:ea typeface="맑은 고딕"/><a:cs typeface=""/></a:minorFont>'
+    + '</a:fontScheme>'
+    + '<a:fmtScheme name="olive">'
+    + '<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    +   '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    +   '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst>'
+    + '<a:lnStyleLst>'
+    +   '<a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>'
+    +   '<a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>'
+    +   '<a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>'
+    + '<a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle>'
+    +   '<a:effectStyle><a:effectLst/></a:effectStyle>'
+    +   '<a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst>'
+    + '<a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    +   '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    +   '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>'
+    + '</a:fmtScheme></a:themeElements></a:theme>');
+}
+
+function pptMaster(){
+  return pptXml('<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    + ' xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+    + '<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+    + '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
+    + '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+    + '</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1"'
+    + ' accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6"'
+    + ' hlink="hlink" folHlink="folHlink"/>'
+    + '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>'
+    + '</p:sldMaster>');
+}
+
+function pptLayout(){
+  return pptXml('<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    + ' xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" type="blank"'
+    + ' preserve="1"><p:cSld name="빈 화면"><p:spTree>'
+    + '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+    + '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
+    + '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+    + '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>');
+}
+
+function pptSlide(a){
+  return pptXml('<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    + ' xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+    + '<p:cSld><p:spTree>'
+    + '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+    + '<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/>'
+    + '<a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>'
+    + '<p:pic><p:nvPicPr><p:cNvPr id="2" name="장면"/>'
+    + '<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>'
+    + '<p:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+    + '<p:spPr><a:xfrm><a:off x="' + a.x + '" y="' + a.y + '"/>'
+    + '<a:ext cx="' + a.cx + '" cy="' + a.cy + '"/></a:xfrm>'
+    + '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+    + '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>');
+}
+
+/* 그림 여러 장 → .pptx 한 권 */
+function pptBook(장들){
+  const F = [];
+  const rel = function(id, t, tgt){
+    return '<Relationship Id="' + id + '" Type="http://schemas.openxmlformats.org/'
+      + t + '" Target="' + tgt + '"/>';
+  };
+  F.push({ name: "[Content_Types].xml", data: pptXml(
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    + '<Default Extension="xml" ContentType="application/xml"/>'
+    + '<Default Extension="png" ContentType="image/png"/>'
+    + '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
+    + '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>'
+    + '<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>'
+    + '<Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>'
+    + 장들.map(function(x, i){
+        return '<Override PartName="/ppt/slides/slide' + (i + 1) + '.xml"'
+          + ' ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>';
+      }).join("")
+    + '</Types>') });
+  F.push({ name: "_rels/.rels", data: pptXml(
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + rel("rId1", "officeDocument/2006/relationships/officeDocument", "ppt/presentation.xml")
+    + '</Relationships>') });
+  F.push({ name: "ppt/presentation.xml", data: pptXml(
+    '<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+    + ' xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+    + '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>'
+    + '<p:sldIdLst>' + 장들.map(function(x, i){
+        return '<p:sldId id="' + (256 + i) + '" r:id="rId' + (i + 2) + '"/>';
+      }).join("") + '</p:sldIdLst>'
+    + '<p:sldSz cx="' + PPT_W + '" cy="' + PPT_H + '"/>'
+    + '<p:notesSz cx="' + PPT_W + '" cy="' + PPT_H + '"/>'
+    + '</p:presentation>') });
+  F.push({ name: "ppt/_rels/presentation.xml.rels", data: pptXml(
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + rel("rId1", "officeDocument/2006/relationships/slideMaster", "slideMasters/slideMaster1.xml")
+    + 장들.map(function(x, i){
+        return rel("rId" + (i + 2), "officeDocument/2006/relationships/slide",
+                   "slides/slide" + (i + 1) + ".xml");
+      }).join("")
+    + rel("rId" + (장들.length + 2), "officeDocument/2006/relationships/theme", "theme/theme1.xml")
+    + '</Relationships>') });
+  F.push({ name: "ppt/slideMasters/slideMaster1.xml", data: pptMaster() });
+  F.push({ name: "ppt/slideMasters/_rels/slideMaster1.xml.rels", data: pptXml(
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + rel("rId1", "officeDocument/2006/relationships/slideLayout", "../slideLayouts/slideLayout1.xml")
+    + rel("rId2", "officeDocument/2006/relationships/theme", "../theme/theme1.xml")
+    + '</Relationships>') });
+  F.push({ name: "ppt/slideLayouts/slideLayout1.xml", data: pptLayout() });
+  F.push({ name: "ppt/slideLayouts/_rels/slideLayout1.xml.rels", data: pptXml(
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    + rel("rId1", "officeDocument/2006/relationships/slideMaster", "../slideMasters/slideMaster1.xml")
+    + '</Relationships>') });
+  F.push({ name: "ppt/theme/theme1.xml", data: pptTheme() });
+  장들.forEach(function(x, i){
+    const n = i + 1;
+    F.push({ name: "ppt/slides/slide" + n + ".xml", data: pptSlide(x) });
+    F.push({ name: "ppt/slides/_rels/slide" + n + ".xml.rels", data: pptXml(
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + rel("rId1", "officeDocument/2006/relationships/image", "../media/image" + n + ".png")
+      + rel("rId2", "officeDocument/2006/relationships/slideLayout", "../slideLayouts/slideLayout1.xml")
+      + '</Relationships>') });
+    F.push({ name: "ppt/media/image" + n + ".png", data: x.png });
+  });
+  return xzWrite(F);
+}
+
+/* 큰 그림 한 장을 A4 세로 슬라이드 여러 장으로 썬다 */
+function pptSlices(cv){
+  const 쪽비 = PPT_H / PPT_W;                       /* 세로/가로 */
+  const 한쪽 = Math.max(10, Math.round(cv.width * 쪽비));
+  const out = [];
+  for(let y = 0; y < cv.height; y += 한쪽){
+    const h = Math.min(한쪽, cv.height - y);
+    if(h < 8) break;
+    const c2 = document.createElement("canvas");
+    c2.width = cv.width; c2.height = h;
+    const g = c2.getContext("2d");
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, c2.width, c2.height);
+    g.drawImage(cv, 0, y, cv.width, h, 0, 0, cv.width, h);
+    const b64 = c2.toDataURL("image/png").split(",")[1] || "";
+    const 폭 = PPT_W - PPT_PAD * 2, 높 = PPT_H - PPT_PAD * 2;
+    const 배 = Math.min(폭 / c2.width, 높 / c2.height);
+    const cx = Math.round(c2.width * 배), cy = Math.round(c2.height * 배);
+    out.push({ png: xB64(b64), x: Math.round((PPT_W - cx) / 2), y: PPT_PAD, cx: cx, cy: cy });
+  }
+  return out;
+}
+
+/* 화면 한 칸을 그대로 파워포인트로 — PDF 단추와 같은 자리에서 부른다 */
+/* html2canvas 는 color-mix() 같은 요즘 색 함수를 못 읽고 그 자리에서 멈춘다.
+   그 색이 쓰인 줄만 통째로 걷어 낸다 — 자리는 물려받은 색으로 그려진다. */
+function pdfSafeCss(css){
+  return String(css || "")
+    .replace(/[-a-zA-Z]+\s*:\s*[^;{}]*color-mix\([^;{}]*;/g, "")
+    .replace(/[-a-zA-Z]+\s*:\s*[^;{}]*\b(?:oklch|oklab|lch|lab)\([^;{}]*;/g, "");
+}
+
+function aSecPpt(node, name, sub, key){
+  if(!node) return;
+  try { if(typeof shotToast === "function") shotToast("파워포인트를 만듭니다 — 잠시만"); } catch(e){}
+  const css = pdfSafeCss(Array.prototype.map.call(document.querySelectorAll("style"),
+                                       function(s){ return s.textContent; }).join("\n"));
+  const html = '<!doctype html><html lang="ko" data-theme="light"><head><meta charset="utf-8" />'
+    + '<title>' + esc(name) + '</title><style>' + css + '</style>' + pdfSecCss() + '</head><body>'
+    + '<div class="pdfhd"><b>' + esc(name) + '</b><span>' + esc(sub || "") + '</span>'
+    + '<em>뽑은 날 ' + pdfToday() + '</em></div>'
+    + pdfFlat(node).outerHTML
+    + '</body></html>';
+
+  const gone = document.getElementById("a-sec-ppt");
+  if(gone) gone.remove();
+  const fr = document.createElement("iframe");
+  fr.id = "a-sec-ppt";
+  fr.setAttribute("aria-hidden", "true");
+  fr.style.cssText = "position:fixed; left:-20000px; top:0; width:710px; height:1030px; border:0;";
+  document.body.appendChild(fr);
+  const d = fr.contentWindow.document;
+  d.open(); d.write(html); d.close();
+
+  aPdfReady(d, function(){
+    try { d.documentElement.style.height = "auto"; } catch(e){}
+    fr.style.height = Math.max(1030, (d.body.scrollHeight || 0) + 60) + "px";
+    aPdfLoad(d).then(function(){
+      /* html2pdf 묶음은 html2canvas 를 따로 내주지 않는다 — 그 길로 그림만 받는다 */
+      const w = fr.contentWindow;
+      const opt = w.JSON.parse(JSON.stringify({
+        html2canvas: { scale: 2, useCORS: true, backgroundColor: "#ffffff", logging: false,
+                       windowWidth: d.body.scrollWidth || 710 }
+      }));
+      return w.html2pdf().set(opt).from(d.body).toCanvas().get("canvas");
+    })
+        .then(function(cv){
+          const 장 = pptSlices(cv);
+          if(!장.length) throw new Error("찍을 것이 없습니다");
+          const u8 = pptBook(장);
+          const blob = new Blob([u8], { type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = xName(aPdfFile(name, key, "")) + ".pptx";
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(function(){ try { URL.revokeObjectURL(a.href); } catch(e){} }, 12000);
+          try { if(typeof shotToast === "function") shotToast("파워포인트 " + 장.length + "장 받았습니다"); } catch(e){}
+        })
+      .catch(function(e){
+        console.warn("PPT", e);
+        alert("파워포인트를 만들지 못했습니다 — " + (e && e.message));
+      })
+      .then(function(){ setTimeout(function(){ try { fr.remove(); } catch(e){} }, 1500); });
+  });
+}
+
 function aSecPdf(node, name, sub, key){
   if(!node) return;
   try { if(typeof shotToast === "function") shotToast("PDF 화면을 준비합니다 — 잠시만"); } catch(e){}
-  const css = Array.prototype.map.call(document.querySelectorAll("style"), function(s){ return s.textContent; }).join("\n");
+  const css = pdfSafeCss(Array.prototype.map.call(document.querySelectorAll("style"), function(s){ return s.textContent; }).join("\n"));
   const html = '<!doctype html><html lang="ko" data-theme="light"><head><meta charset="utf-8" />'
     + '<title>' + esc(name) + '</title><style>' + css + '</style>' + pdfSecCss() + '</head><body>'
     + '<div class="pdfhd"><b>' + esc(name) + '</b><span>' + esc(sub || "") + '</span>'
@@ -4473,6 +4734,45 @@ document.addEventListener("click", function(e){
   }
   aSecPdf(body, pdfSecName(key, t ? t.textContent : "단계"), pdfSecSub(key), key);
 }, true);
+/* 합본 띠의 [PPT 합본] — 4단계 화면 전체를 슬라이드로 */
+document.addEventListener("click", function(e){
+  if(!e.target || !e.target.closest) return;
+  const b = e.target.closest("[data-appt]");
+  if(!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const ph = b.closest(".phase");
+  const body = ph && ph.querySelector('[data-phgrp="4"]');
+  const key = b.dataset.axlkey || "";
+  if(!body) return;
+  aSecPpt(body, pdfSecName(key, "확인서·개선지시서·평가서"), pdfSecSub(key), key);
+}, true);
+
+/* 단계 머리의 [PPT] — PDF 와 같은 칸을 그대로 슬라이드로 */
+document.addEventListener("click", function(e){
+  if(!e.target || !e.target.closest) return;
+  const b = e.target.closest("[data-aphppt]");
+  if(!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const ph = b.closest(".phase");
+  const body = ph && ph.querySelector('[data-phgrp="' + b.dataset.aphppt + '"]');
+  if(!body) return;
+  const t = ph.querySelector(".ph-title");
+  const key = b.dataset.aphkey;
+  aSecPpt(body, pdfSecName(key, t ? t.textContent : "단계"), pdfSecSub(key), key);
+}, true);
+
+/* 점검시트 칸의 [PPT] */
+document.addEventListener("click", function(e){
+  if(!e.target || !e.target.closest) return;
+  const b = e.target.closest("[data-ashotppt]");
+  if(!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const wrap = b.closest(".shot-wrap");
+  if(!wrap) return;
+  const key = wrap.dataset.shotkey || "";
+  aSecPpt(wrap, pdfSecName(key, "제조품질관리의 확인서 점검시트"), pdfSecSub(key), key);
+}, true);
+
 /* 점검시트 칸의 [PDF] */
 document.addEventListener("click", function(e){
   if(!e.target || !e.target.closest) return;
@@ -8302,6 +8602,7 @@ window.__ad = {
   idr: function(k){ return idrOf(k); },
   idrEd: function(k){ return idrEditHTML(k); },
   cfrText: function(k){ return aXlText(k, "cfR"); },
+  ppt: function(node){ return aSecPpt(node, "시험 · 파워포인트", "", ""); },
   evItems: function(k){ const r = aEvalSum(k); return r.items.map(function(it){
     const st = aStdOf(it, k);
     return { c: it.c, i: String(it.i||"").slice(0,30), a: String(st.a||"").slice(0,24) }; }); },
@@ -10010,7 +10311,7 @@ function phaseDuringHTML(key, det){
         <div class="shot-wrap" data-shotkey="${esc(key)}">
           <div class="shot-cap">${esc(shotTitle(key))}</div>
           <div class="shot-row">${docLabel("제조품질관리의 확인서 점검시트", "")}
-            <span class="shot-btns"><button type="button" data-ashot="copy">이미지 복사</button><button type="button" data-ashot="png">PNG 저장</button><button type="button" data-ashotpdf="1" title="점검시트 칸을 보이는 그대로 PDF 로 뽑습니다">PDF</button></span></div>
+            <span class="shot-btns"><button type="button" data-ashot="copy">이미지 복사</button><button type="button" data-ashot="png">PNG 저장</button><button type="button" data-ashotpdf="1" title="점검시트 칸을 보이는 그대로 PDF 로 뽑습니다">PDF</button><button type="button" data-ashotppt="1" title="점검시트 칸을 보이는 그대로 PDF 로 뽑습니다">PPT</button></span></div>
           ${scoreBlock}
         </div>
         ${gradeCompareHTML(key, cs)}
@@ -10901,7 +11202,9 @@ const ADOC_NO = { cf: "OI-01-001(0)", ci: "OI-01-002(0)", er: "OI-01-003(0)" };
 const ADOC_GEO = {
   cf: { mt:12, mr:10, mb:12, ml:10, ft:10, ttl:22, lb:11, vl:10, bd:10 },
   ci: { mt:14, mr:3,  mb:14, ml:3,  ft:4,  ttl:22, lb:11, vl:11, bd:11 },
-  er: { mt:14, mr:3,  mb:14, ml:3,  ft:4,  ttl:22, lb:11, vl:11, bd:9  }
+  er: { mt:14, mr:3,  mb:14, ml:3,  ft:4,  ttl:22, lb:11, vl:11, bd:9  },
+  /* 합본 — 세 문서를 한 파일로. 여백은 확인서를 따른다 */
+  all:{ mt:12, mr:10, mb:12, ml:10, ft:10, ttl:22, lb:11, vl:10, bd:10 }
 };
 const ADOC_GEO_OK = function(sec){ return ADOC_GEO[sec] || ADOC_GEO.cf; };
 function aDocW(sec){ const G = ADOC_GEO_OK(sec); return 210 - G.ml - G.mr; }
@@ -10981,6 +11284,8 @@ function aDocCss(sec){
   /* 별첨 — 두 칸 × 세 줄, 한 쪽에 여섯 장 */
   + '.apx-say{ margin:2.6mm 0 0; font-size:8.2pt; color:#333; }'
   + '.apx{ page-break-before:always; break-before:page; padding-top:2mm; }'
+  + '.allsec.pb{ page-break-before:always; break-before:page; }'
+  + '.allsec > .apx{ page-break-before:always; }'
   + '.apx-h{ font-size:10.7pt; font-weight:700; margin:0 0 5mm; }'
   + '.apx-g{ width:min(100%, 188mm); table-layout:fixed;'
   +   ' border-collapse:separate; border-spacing:0; }'
@@ -11046,7 +11351,7 @@ function aH(pt){ return ' style="height:' + (pt / 72 * 25.4).toFixed(2) + 'mm"';
 /* ── 1) 확인서  OI-01-001(0) ──────────────────────────────────────────────
    칸 : A:E 이름표 17.55% (제조소 A:C 9.69% + 명칭/소재지 D:E 7.85%) · F:Z 값 82.45%
    줄 : 1=16.5 2=34.5(제목) 3=16.5 4~15=30 16=10.5 17~21=45 22=17.2(사이) 23~25=30 */
-function aPdfCF(key){
+function aPdfCF(key, 합본){
   const V = function(k){ return aDocVal(key, "cf", k); };
   const co = String(key).split("|")[2] || "";
   const 결과 = aDocList(key, "cfR").length ? aXlText(key, "cfR") : V("result");
@@ -11092,14 +11397,14 @@ function aPdfCF(key){
     +   '<td class="i lb">' + (xImg(V("aName"), 8.5) || '<span class="sgt">(서명)</span>') + '</td>'
     +   '<td class="i lb">' + esc(xKorDate(V("aAt") || V("wAt"))) + '</td></tr>'
     + '</table>'
-    + aApxHTML(key, "cf");
+    + (합본 ? "" : aApxHTML(key, "cf"));
 }
 
 /* ── 2) 개선지시서  OI-01-002(0) ──────────────────────────────────────────
    줄 : 1=16.5 2=34.5(제목) 3=16.5(밑줄) 4=30(받는 줄) 5=16.5 6~8=30(안내)
         9=16.5 10=30(확인 일자) 11=30(개선 사항) 12~23=27.8(본문) 24~27=30(결재)
    칸 : 결재 이름표 ~60.74% 오른끝맞춤 · 값 39.26% 오른끝맞춤 */
-function aPdfCI(key){
+function aPdfCI(key, 합본){
   const V = function(k){ return aDocVal(key, "ci", k); };
   const co = String(key).split("|")[2] || "";
   const 줄 = function(t, v, sig){
@@ -11131,7 +11436,7 @@ function aPdfCI(key){
     +   줄("책임판매관리자", V("mName"), xImg(V("mName"), 8.5) || ' <span class="sgt">(서명)</span>')
     + '</table></td></tr>'
     + '</table>'
-    + aApxHTML(key, "ci");
+    + (합본 ? "" : aApxHTML(key, "ci"));
 }
 
 /* ── 3) 개선결과 평가서  OI-01-003(0) ─────────────────────────────────────
@@ -11286,6 +11591,15 @@ function aApxHTML(key, sec){
       + '<table class="apx-g"><colgroup><col style="width:50%"><col style="width:50%"></colgroup>'
       + body + '</table></div>';
   }).join("");
+}
+
+/* 세 문서를 한 파일로 — 확인서 → 개선지시서 → 별첨 → 평가서 */
+function aPdfAll(key){
+  return '<div class="allsec" data-no="' + esc(ADOC_NO.cf) + '">' + aPdfCF(key, 1) + '</div>'
+    + '<div class="allsec pb" data-no="' + esc(ADOC_NO.ci) + '">' + aPdfCI(key, 1) + '</div>'
+    + (aShotNo(key).n
+        ? '<div class="allsec" data-no="' + esc(ADOC_NO.ci) + '">' + aApxHTML(key, "ci") + '</div>' : "")
+    + '<div class="allsec pb" data-no="' + esc(ADOC_NO.er) + '">' + aPdfER(key) + '</div>';
 }
 
 /* 개선 사항 본문 — 확인서 [개선 지적 사항] · 개선지시서 [2. 개선 사항] 이 함께 쓴다 */
@@ -11473,15 +11787,18 @@ function aPdfOpen2(key, sec){
   const land = (sec === "eval");
   const name = (land ? "현장평가 점검Sheet"
                : (sec === "capa") ? "개선결과서"
+               : (sec === "all") ? "확인서·개선지시서·평가서"
                : (XL_TITLE[sec] || "문서")) + " · " + co;
   const body = land ? aPdfEval(key)
              : (sec === "capa") ? aPdfCapaBody(key)
+             : (sec === "all") ? aPdfAll(key)
              : (sec === "cf") ? aPdfCF(key)
              : (sec === "ci") ? aPdfCI(key)
              : aPdfER(key);
   if(!body) return;                                  /* 뽑을 것이 없으면 그만둔다 */
   /* 양식 세 가지(확인서·개선지시서·평가서)는 전용 바탕글만 쓴다 — 대시보드 글은 안 섞인다 */
-  const 양식 = (sec === "cf" || sec === "ci" || sec === "er");
+  const 양식 = (sec === "cf" || sec === "ci" || sec === "er" || sec === "all");
+  const 합본 = (sec === "all");
   const G = 양식 ? ADOC_GEO_OK(sec) : null;
   const css = 양식 ? aDocCss(sec) : xPCss(land);
   const html = '<!doctype html><html lang="ko"><head><meta charset="utf-8" />'
@@ -11529,9 +11846,12 @@ function aPdfOpen2(key, sec){
         줄들.forEach(function(tr, i){ if(본[i]) tr.style.height = (본[i] * k).toFixed(2) + "mm"; });
       };
       const 목표 = availPx - 24;          /* 쪽 경계에서 한 줄이 밀리지 않게 여유를 둔다 */
+      /* 합본은 마디(확인서·지시서·평가서) 가운데 가장 긴 것을 잰다 */
+      const 마디 = Array.prototype.slice.call(dd.querySelectorAll(".allsec"));
       /* 별첨은 따로 넘어가는 쪽이므로 본문 높이만 잰다 */
       const 별첨 = dd.getElementById("apx1");
       const 본문높이 = function(){
+        if(마디.length) return Math.max.apply(null, 마디.map(function(el){ return el.offsetHeight; }));
         return 별첨 ? 별첨.offsetTop : dd.body.scrollHeight;
       };
       /* 글은 8.5pt 아래로는 줄이지 않는다 — 더 줄이면 읽기 어렵다(넘치면 두 쪽) */
@@ -11560,7 +11880,7 @@ function aPdfOpen2(key, sec){
 
   /* 한 쪽에 들어가면 남은 자리를 마지막 칸이 먹어 — 양식처럼 결재칸이 밑에 붙는다 */
   const 채우기 = function(){
-    if(!availPx) return;
+    if(!availPx || 합본) return;          /* 합본은 마디마다 쪽을 가르므로 채우지 않는다 */
     try {
       const dd = fr.contentDocument;
       const g = dd && dd.querySelector(".grow");
@@ -11600,9 +11920,23 @@ function aPdfOpen2(key, sec){
         }
       } catch(e){}
     }
-    const 번호 = { cf: ADOC_NO.cf, ci: ADOC_NO.ci, er: ADOC_NO.er }[sec] || "";
+    /* 합본은 쪽마다 번호가 다르다 — 마디가 시작하는 쪽을 재어 둔다 */
+    let 마디쪽 = null;
+    if(합본 && G){
+      마디쪽 = [];
+      try {
+        const dd = fr.contentDocument;
+        const 쪽높이 = (297 - G.mt - G.mb) * 96 / 25.4;
+        Array.prototype.forEach.call(dd.querySelectorAll(".allsec"), function(el, i){
+          const p = i === 0 ? 1 : (Math.max(1, Math.ceil(el.offsetTop / 쪽높이)) + 1);
+          마디쪽.push({ from: p, l: el.dataset.no || "" });
+        });
+      } catch(e){}
+    }
+    const 번호 = 합본 ? ADOC_NO.cf
+               : ({ cf: ADOC_NO.cf, ci: ADOC_NO.ci, er: ADOC_NO.er }[sec] || "");
     aPdfGo(fr, name, land, key, "", 맞춤,
-           번호 ? { l: 번호, r: "(주)올리브인터내셔널", ins: G ? G.ft : 0, apxFrom: 별첨부터 } : null,
+           번호 ? { l: 번호, r: "(주)올리브인터내셔널", ins: G ? G.ft : 0, apxFrom: 합본 ? 0 : 별첨부터, 마디: 마디쪽 } : null,
            G ? [G.mt, G.mr, G.mb, G.ml] : null);
     setTimeout(function(){ document.title = was; }, 2500);
   }, 450);
@@ -12520,6 +12854,15 @@ function phasePostHTML(key, det){
   return `<div class="phase post">
     ${phaseHeadHTML(4, "시정조치 및 최종평가", key)}
     <div class="phase-body" data-phgrp="4" hidden>
+      <div class="allbar">
+        <span class="allbar-t">확인서 · 개선지시서 · 평가서 한 파일로</span>
+        <button type="button" class="allbar-b" data-apdf="all" data-axlkey="${esc(key)}"
+          title="세 문서를 한 PDF 로 — 차례는 확인서 · 개선지시서 · 별첨 사진 · 평가서">PDF 합본</button>
+        <button type="button" class="allbar-b" data-axl="all" data-axlkey="${esc(key)}"
+          title="세 문서를 한 엑셀 책으로 — 장마다 확인서 · 개선지시서 · 평가서 (사진이 있으면 별첨 장도)">엑셀 합본</button>
+        <button type="button" class="allbar-b" data-appt="all" data-axlkey="${esc(key)}"
+          title="이 단계 화면을 보이는 그대로 파워포인트로 받습니다 (A4 세로 슬라이드)">PPT 합본</button>
+      </div>
       ${docFoldHTML(key, "cf", "확인서",
         aWrote(key, "cf")
         + (meta && (meta.auditor || meta.auditee) ? `<div class="cr-meta">
