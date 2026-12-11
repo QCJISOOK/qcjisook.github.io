@@ -8301,6 +8301,7 @@ window.__ad = {
   /* 지시서 사진 점검용 */
   idr: function(k){ return idrOf(k); },
   idrEd: function(k){ return idrEditHTML(k); },
+  cfrText: function(k){ return aXlText(k, "cfR"); },
   evItems: function(k){ const r = aEvalSum(k); return r.items.map(function(it){
     const st = aStdOf(it, k);
     return { c: it.c, i: String(it.i||"").slice(0,30), a: String(st.a||"").slice(0,24) }; }); },
@@ -10363,14 +10364,14 @@ function aXlText(key, sec){
   /* 확인서 [결과] 는 한 항목 한 줄로 — 판정은 문장 끝에 붙여 쓴다 (2026-12-11) */
   if(sec === "cfR"){
     return aDocGroups(key, sec).map(function(g, gi){
-      return (gi + 1) + ". " + (g.cat || "기타") + "''' + NL + '''"
+      return (gi + 1) + ". " + (g.cat || "기타") + "\n"
         + g.items.map(function(it, i){
-            let t = String(it.text == null ? "" : it.text).trim().replace(/\s*''' + NL + '''\s*/g, " ");
+            let t = String(it.text == null ? "" : it.text).trim().replace(/\s*\n\s*/g, " ");
             const ok = String(it.ok || "").trim();
             if(ok && !new RegExp(ok + "[\\s.]*$").test(t)) t += " — " + ok;
             return "   " + (i + 1) + ") " + t;
-          }).join("''' + NL + '''");
-    }).join("''' + NL + NL + '''");
+          }).join("\n");
+    }).join("\n\n");
   }
   return aDocGroups(key, sec).map(function(g, gi){
     const head = (gi + 1) + ". " + (g.cat || "기타");
