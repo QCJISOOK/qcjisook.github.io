@@ -4362,7 +4362,7 @@ function aPdfGo(fr, 이름, 가로, key, 날, 맞춤, 꼬리, 여백){
                              ".sign", ".sig", ".fi", ".fg", ".items > div",
                              /* 새 양식 — 지적 한 건 · 결재칸은 쪼개지 않는다.
                                 줄(tr)·칸(td) 은 절대 넣지 말 것 — 표 자리가 어긋난다 */
-                             ".fxi", ".fxb", ".kv", ".s4", ".s5", ".rsw", ".itm > div",
+                             ".fxi", ".kv", ".s4", ".s5", ".rsw", ".itm > div",
                              ".sign2", ".sh1", ".shg tr", "figure"] }
       }));
       /* 쪽을 다 만든 뒤에 꼬리글을 쪽마다 찍고, 그 자리에서 알맹이를 받는다.
@@ -4372,11 +4372,18 @@ function aPdfGo(fr, 이름, 가로, key, 날, 맞춤, 꼬리, 여백){
             const W = pdf.internal.pageSize.getWidth(), H = pdf.internal.pageSize.getHeight();
             const 여 = (꼬리 && 꼬리.ins) ? 꼬리.ins : (가로 ? 7 : 9);
             const im = aPdfFootImg(꼬리.l, 꼬리.r, W - 여 * 2);
-            if(im){
-              const n = pdf.internal.getNumberOfPages();
-              for(let i = 1; i <= n; i++){
-                pdf.setPage(i);
-                try { pdf.addImage(im, "PNG", 여, H - 8.5, W - 여 * 2, 5); } catch(e){}
+            const n = pdf.internal.getNumberOfPages();
+            for(let i = 1; i <= n; i++){
+              pdf.setPage(i);
+              if(im){ try { pdf.addImage(im, "PNG", 여, H - 8.5, W - 여 * 2, 5); } catch(e){} }
+              /* 쪽을 넘긴 표의 윗 마감선 — 잘린 자리에는 가로선이 없다 */
+              const 별첨쪽 = 꼬리.apxFrom && i >= 꼬리.apxFrom;
+              if(i > 1 && !별첨쪽 && 여백 && 여백.length === 4){
+                try {
+                  pdf.setDrawColor(34, 34, 34);
+                  pdf.setLineWidth(0.42);
+                  pdf.line(여백[3], 여백[0], W - 여백[1], 여백[0]);
+                } catch(e){}
               }
             }
           }
@@ -10353,6 +10360,18 @@ function xPad(prefix){
 function aXlText(key, sec){
   const D = ADOC_ITEM[sec];
   if(!D) return "";
+  /* 확인서 [결과] 는 한 항목 한 줄로 — 판정은 문장 끝에 붙여 쓴다 (2026-12-11) */
+  if(sec === "cfR"){
+    return aDocGroups(key, sec).map(function(g, gi){
+      return (gi + 1) + ". " + (g.cat || "기타") + "''' + NL + '''"
+        + g.items.map(function(it, i){
+            let t = String(it.text == null ? "" : it.text).trim().replace(/\s*''' + NL + '''\s*/g, " ");
+            const ok = String(it.ok || "").trim();
+            if(ok && !new RegExp(ok + "[\\s.]*$").test(t)) t += " — " + ok;
+            return "   " + (i + 1) + ") " + t;
+          }).join("''' + NL + '''");
+    }).join("''' + NL + NL + '''");
+  }
   return aDocGroups(key, sec).map(function(g, gi){
     const head = (gi + 1) + ". " + (g.cat || "기타");
     const body = g.items.map(function(it, i){
@@ -10898,12 +10917,12 @@ function aDocCss(sec){
   +   ' -webkit-print-color-adjust:exact; print-color-adjust:exact; --bpt:' + G.bd + 'pt; --shb:168mm; }'
   + 'body{ margin:0; padding:0; background:#FFFFFF; width:' + aDocW(sec) + 'mm; color:#000;'
   +   ' font-family:"맑은 고딕","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;'
-  +   ' font-size:' + G.vl + 'pt; line-height:1.5;'
+  +   ' font-size:' + G.vl + 'pt; line-height:1.43;'
   +   ' word-break:keep-all; overflow-wrap:anywhere; }'
   /* 자리잡기는 모두 표로 — 칸 높이는 내용만큼(height 는 가장 낮은 높이로만 쓴다) */
   + 'table{ border-collapse:collapse; border-spacing:0; width:100%; table-layout:fixed; }'
   + 'td{ border:0; vertical-align:middle; text-align:left; height:auto; overflow:visible;'
-  +   ' line-height:1.5; padding:1.1mm 1.8mm; word-break:keep-all; overflow-wrap:anywhere; }'
+  +   ' line-height:1.43; padding:1.5mm 1.8mm; word-break:keep-all; overflow-wrap:anywhere; }'
   + 'div,p{ margin:0; }'
   + 'img{ vertical-align:middle; }'
   + '.sg{ vertical-align:middle; margin:0 0 0 1.6mm; }'
@@ -10918,7 +10937,8 @@ function aDocCss(sec){
   + 'td.Dt{ text-align:center; font-weight:700; font-size:' + G.ttl + 'pt;'
   +   ' letter-spacing:0; line-height:1.25; padding:1mm 3mm; }'
   /* 이름표 · 값 */
-  + 'td.lb{ text-align:center; font-size:' + G.lb + 'pt; padding:1.1mm 0.8mm; }'
+  + 'td.lb{ text-align:center; font-weight:700; background:#F5F6F8;'
+  +   ' font-size:' + G.lb + 'pt; padding:1.3mm 0.8mm; }'
   + 'td.vl{ text-align:left; font-size:' + G.vl + 'pt; }'
   + 'td.tv{ vertical-align:top; }'
   + 'td.ct{ text-align:center; }'
@@ -10929,15 +10949,16 @@ function aDocCss(sec){
   + '.itm > div{ padding-left:3.4mm; text-indent:-3.4mm; margin:0 0 .3mm; }'
   + '.itm > div:last-child{ margin-bottom:0; }'
   /* 계층 글 — 1. 묶음 / 1) 항목 / 딸린 줄 */
-  + '.dl .g{ margin:0; }'
-  + '.dl .i{ padding-left:5mm; text-indent:-2.6mm; }'
-  + '.dl .s{ padding-left:9mm; text-indent:-2.6mm; }'
-  + '.dl .sp{ height:1mm; }'
+  + '.dl .g{ margin:1.2mm 0 .4mm; font-weight:700; }'
+  + '.dl > .g:first-child{ margin-top:0; }'
+  + '.dl .i{ padding-left:6.5mm; text-indent:-3.4mm; }'
+  + '.dl .s{ padding-left:11mm; text-indent:-3.4mm; }'
+  + '.dl .sp{ height:.8mm; }'
   /* 개선 지적 사항 */
-  + '.fxb{ margin:0 0 ' + (sec === "ci" ? '2.2mm' : '0') + '; }'
+  + '.fxb{ margin:0 0 ' + (sec === "ci" ? '2.2mm' : '1.4mm') + '; }'
   + '.fxb:last-child{ margin-bottom:0; }'
-  + '.fxg{ margin:0; font-weight:700; }'
-  + '.fxi{ margin:0 0 ' + (sec === "ci" ? '4mm' : '1.2mm') + ';'
+  + '.fxg{ margin:0 0 .6mm; font-weight:700; }'
+  + '.fxi{ margin:0 0 ' + (sec === "ci" ? '4mm' : '1.8mm') + '; padding-left:2.4mm;'
   +   ' break-inside:avoid; page-break-inside:avoid; }'
   + '.fxi:last-child{ margin-bottom:0; }'
   + '.fxt{ margin:0; font-weight:700; }'
@@ -10945,7 +10966,8 @@ function aDocCss(sec){
   + '.kv{ width:100%; table-layout:auto; margin:0; }'
   + '.kv > tbody > tr > td{ border:0; padding:0 0 .2mm; vertical-align:top;'
   +   ' line-height:1.5; font-size:inherit; font-weight:inherit; }'
-  + '.kv > tbody > tr > td.k{ width:1%; white-space:nowrap; padding-right:1.3mm; }'
+  + '.kv > tbody > tr > td.k{ width:1%; white-space:nowrap; padding-right:1.3mm;'
+  +   ' padding-left:2.6mm; }'
 /* 사진 틀 — 어느 항목이든 같은 크기. object-fit 은 쓰지 않는다(그려지지 않는다) */
   + '.shg{ width:min(calc(100% - 4mm), var(--shb, 168mm)); margin:1.8mm 0 1.2mm 4mm;'
   +   ' table-layout:fixed; break-inside:avoid; page-break-inside:avoid; }'
@@ -10956,7 +10978,7 @@ function aDocCss(sec){
   + '.shf img{ display:block; width:100%; height:auto; border:0; }'
   + '.shc{ font-size:7.5pt; color:#444; margin-top:.8mm; line-height:1.35; }'
   /* 별첨 — 두 칸 × 세 줄, 한 쪽에 여섯 장 */
-  + '.apx-say{ margin:3mm 0 0; font-size:9pt; color:#333; }'
+  + '.apx-say{ margin:2.6mm 0 0; font-size:8.2pt; color:#333; }'
   + '.apx{ page-break-before:always; break-before:page; padding-top:2mm; }'
   + '.apx-h{ font-size:10.7pt; font-weight:700; margin:0 0 5mm; }'
   + '.apx-g{ width:min(100%, 188mm); table-layout:fixed;'
@@ -11049,9 +11071,10 @@ function aPdfCF(key){
     + '<tr' + aH(160.5) + '><td class="i lb" colspan="2">결과</td>'
     +   '<td class="i vl tv">' + aDocTree(결과) + '</td></tr>'
     + '<tr><td class="i lb" colspan="2">개선 지적 사항</td>'
-    +   '<td class="i vl tv grow">' + (지적 || '<div>&nbsp;</div>') + '</td></tr>'
+    +   '<td class="i vl tv grow">' + (지적 || '<div>&nbsp;</div>')
+    +     (aShotNo(key).n ? '<div class="apx-say">※ 근거 사진은 별첨 페이지 참고</div>' : "")
+    +   '</td></tr>'
     + '</table>'
-    + (aShotNo(key).n ? '<div class="apx-say">※ 근거 사진은 별첨 페이지 참고</div>' : "")
     /* 결재표 — 양식 그대로 다섯 칸 (구분 · 직책 · 성명 · 서명 · 일자) */
     + '<div class="gap" style="height:' + (17.2 / 72 * 25.4).toFixed(2) + 'mm"></div>'
     + '<table class="bx sign2">'
@@ -11563,9 +11586,22 @@ function aPdfOpen2(key, sec){
     줄이기();
     채우기();
     늘리기();
+    /* 별첨 사진 쪽은 표가 아니므로 윗선을 긋지 않는다.
+       별첨은 page-break-before 로 새 쪽에서 시작하므로 「본문이 먹은 쪽 + 1」 부터가 별첨이다. */
+    let 별첨부터 = 0;
+    if(양식 && G){
+      try {
+        const dd = fr.contentDocument;
+        const 첫 = dd.getElementById("apx1");
+        if(첫){
+          const 쪽높이 = (297 - G.mt - G.mb) * 96 / 25.4;
+          별첨부터 = Math.max(1, Math.ceil(첫.offsetTop / 쪽높이)) + 1;
+        }
+      } catch(e){}
+    }
     const 번호 = { cf: ADOC_NO.cf, ci: ADOC_NO.ci, er: ADOC_NO.er }[sec] || "";
     aPdfGo(fr, name, land, key, "", 맞춤,
-           번호 ? { l: 번호, r: "(주)올리브인터내셔널", ins: G ? G.ft : 0 } : null,
+           번호 ? { l: 번호, r: "(주)올리브인터내셔널", ins: G ? G.ft : 0, apxFrom: 별첨부터 } : null,
            G ? [G.mt, G.mr, G.mb, G.ml] : null);
     setTimeout(function(){ document.title = was; }, 2500);
   }, 450);
