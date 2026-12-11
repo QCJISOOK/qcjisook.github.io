@@ -9671,19 +9671,61 @@ function aFixPics(key, it, g){
 function aFixCap(it, p){
   return (it && it.caps && it.caps[p.id]) || "";
 }
-/* 양식에 들어갈 사진 — 한 장이면 큼직하게, 두 장부터는 가로 두 칸씩 */
+/* ── 사진을 같은 규격 판에 다시 그린다 (2026-12-11) ───────────────────
+   html2canvas 는 object-fit 을 그리지 못해 사진을 칸 크기에 맞춰 늘려 버린다.
+   그래서 뽑기 전에 640×427(3:2) 판 가운데에 비율 그대로 올려 다시 그려 둔다.   */
+const SHOT_W = 640, SHOT_H = 427, SHOT_BG = "#F8FAFC";
+const _shotFit = {};
+
+function aShotOne(p){
+  return new Promise(function(done){
+    if(!p || !p.id || _shotFit[p.id]) return done();
+    const im = new Image();
+    im.onload = function(){
+      try {
+        const cv = document.createElement("canvas");
+        cv.width = SHOT_W; cv.height = SHOT_H;
+        const g = cv.getContext("2d");
+        g.fillStyle = SHOT_BG; g.fillRect(0, 0, SHOT_W, SHOT_H);
+        const w0 = im.naturalWidth || im.width, h0 = im.naturalHeight || im.height;
+        if(w0 && h0){
+          const r = Math.min(SHOT_W / w0, SHOT_H / h0);
+          const w = Math.max(1, Math.round(w0 * r)), h = Math.max(1, Math.round(h0 * r));
+          g.drawImage(im, Math.round((SHOT_W - w) / 2), Math.round((SHOT_H - h) / 2), w, h);
+        }
+        _shotFit[p.id] = cv.toDataURL("image/jpeg", 0.9);
+      } catch(e){}
+      done();
+    };
+    im.onerror = function(){ done(); };
+    try { im.src = p.url || ""; } catch(e){ done(); }
+  });
+}
+/* 뽑기 전에 한 번 — 이 감사에 붙은 사진을 모두 같은 규격으로 만들어 둔다 */
+async function aShotPrep(key){
+  const 벌 = [];
+  try {
+    aFixAll(key).forEach(function(it){
+      aFixPics(key, it, "f").forEach(function(p){ 벌.push(p); });
+      aFixPics(key, it, "a").forEach(function(p){ 벌.push(p); });
+    });
+  } catch(e){}
+  for(const p of 벌) await aShotOne(p);
+  return 벌.length;
+}
+
+/* 양식에 들어갈 사진 — 칸 크기는 문서 어디서나 똑같다. 늘 두 칸 틀을 쓴다. */
 function aShotsHTML(ps, it){
   if(!ps || !ps.length) return "";
-  const 한칸 = function(p){
+  const 칸 = function(p){
+    if(!p) return '<td class="shv"></td>';
     const cap = aFixCap(it, p);
-    return '<img src="' + esc(p.url || "") + '" alt="" />'
-      + (cap ? '<figcaption>' + esc(cap) + '</figcaption>' : "");
+    return '<td><div class="shf"><img src="' + esc(_shotFit[p.id] || p.url || "") + '" alt="" /></div>'
+      + (cap ? '<div class="shc">' + esc(cap) + '</div>' : "") + '</td>';
   };
-  if(ps.length === 1) return '<div class="sh1"><figure>' + 한칸(ps[0]) + '</figure></div>';
   let body = "";
   for(let i = 0; i < ps.length; i += 2){
-    body += '<tr><td><figure>' + 한칸(ps[i]) + '</figure></td>'
-      + '<td>' + (ps[i + 1] ? '<figure>' + 한칸(ps[i + 1]) + '</figure>' : "") + '</td></tr>';
+    body += '<tr>' + 칸(ps[i]) + 칸(ps[i + 1]) + '</tr>';
   }
   return '<table class="shg"><colgroup><col style="width:50%"><col style="width:50%"></colgroup>'
     + body + '</table>';
@@ -10795,7 +10837,7 @@ function aDocCss(sec){
   + '*{ box-sizing:border-box; letter-spacing:normal; word-spacing:normal;'
   +   ' font-variant-ligatures:none; font-kerning:none; }'
   + 'html{ margin:0; padding:0; background:#FFFFFF;'
-  +   ' -webkit-print-color-adjust:exact; print-color-adjust:exact; --bpt:' + G.bd + 'pt; --shh:46mm; }'
+  +   ' -webkit-print-color-adjust:exact; print-color-adjust:exact; --bpt:' + G.bd + 'pt; --shb:168mm; }'
   + 'body{ margin:0; padding:0; background:#FFFFFF; width:' + aDocW(sec) + 'mm; color:#000;'
   +   ' font-family:"맑은 고딕","Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif;'
   +   ' font-size:' + G.vl + 'pt; line-height:1.5;'
@@ -10846,18 +10888,15 @@ function aDocCss(sec){
   + '.kv > tbody > tr > td{ border:0; padding:0 0 .2mm; vertical-align:top;'
   +   ' line-height:1.5; font-size:inherit; font-weight:inherit; }'
   + '.kv > tbody > tr > td.k{ width:1%; white-space:nowrap; padding-right:1.3mm; }'
-  + '.sh1{ margin:1.6mm 0 1mm 4mm; break-inside:avoid; page-break-inside:avoid; }'
-  + '.sh1 figure{ margin:0; }'
-  + '.sh1 img{ max-width:65%; max-height:var(--shh, 46mm); object-fit:contain;'
-  +   ' border:0.25mm solid #E2E8F0; }'
-  + '.shg{ width:calc(100% - 4mm); margin:1.6mm 0 1mm 4mm; table-layout:fixed;'
-  +   ' break-inside:avoid; page-break-inside:avoid; }'
-  + '.shg td{ border:0; padding:0 2.4mm 2.4mm 0; vertical-align:top; }'
+/* 사진 틀 — 어느 항목이든 같은 크기. object-fit 은 쓰지 않는다(그려지지 않는다) */
+  + '.shg{ width:min(calc(100% - 4mm), var(--shb, 168mm)); margin:1.8mm 0 1.2mm 4mm;'
+  +   ' table-layout:fixed; break-inside:avoid; page-break-inside:avoid; }'
+  + '.shg td{ border:0; padding:0 2.6mm 2.6mm 0; vertical-align:top; }'
   + '.shg tr{ break-inside:avoid; page-break-inside:avoid; }'
-  + '.shg figure{ margin:0; }'
-  + '.shg img{ width:100%; max-height:calc(var(--shh, 46mm) * 0.84); object-fit:contain;'
-  +   ' border:0.25mm solid #E2E8F0; }'
-  + 'figcaption{ font-size:7.5pt; color:#444; margin-top:.7mm; line-height:1.35; }'
+  + '.shf{ background:#F8FAFC; border:0.25mm solid #D9E2EC; padding:1mm;'
+  +   ' break-inside:avoid; page-break-inside:avoid; }'
+  + '.shf img{ display:block; width:100%; height:auto; border:0; }'
+  + '.shc{ font-size:7.5pt; color:#444; margin-top:.8mm; line-height:1.35; }'
   + '.shots{ margin:1.2mm 0 .3mm; }'
   + '.shots img{ max-width:60mm; max-height:44mm; border:0.2mm solid #999;'
   +   ' margin:0 1.8mm 1.2mm 0; }'
@@ -11171,7 +11210,11 @@ function aPdfCapaBody(key){
   }).join("");
 }
 
-function aPdfOpen(key, sec){
+async function aPdfOpen(key, sec){
+  try { await aShotPrep(key); } catch(e){}
+  return aPdfOpen2(key, sec);
+}
+function aPdfOpen2(key, sec){
   const co = String(key).split("|")[2] || "";
   const land = (sec === "eval");
   const name = (land ? "현장평가 점검Sheet"
@@ -11232,15 +11275,25 @@ function aPdfOpen(key, sec){
         줄들.forEach(function(tr, i){ if(본[i]) tr.style.height = (본[i] * k).toFixed(2) + "mm"; });
       };
       const 목표 = availPx - 24;          /* 쪽 경계에서 한 줄이 밀리지 않게 여유를 둔다 */
-      for(let pt = G.bd; pt >= 6.4; pt -= 0.5){
+      /* 글은 8.5pt 아래로는 줄이지 않는다 — 더 줄이면 읽기 어렵다(넘치면 두 쪽) */
+      const 바닥 = Math.min(G.bd, 8.5);
+      for(let pt = G.bd; pt >= 바닥; pt -= 0.5){
         뿌리.style.setProperty("--bpt", pt + "pt");
-        /* 사진도 글과 같은 비율로 줄인다 — 안 그러면 사진만 커 보인다 */
-        뿌리.style.setProperty("--shh", Math.max(18, 46 * (pt / G.bd)).toFixed(1) + "mm");
+        /* 사진 틀도 글과 같은 비율로 — 안 그러면 사진만 커 보인다 */
+        뿌리.style.setProperty("--shb", Math.max(118, 168 * (pt / G.bd)).toFixed(0) + "mm");
         for(let k = 1; k >= 0.44; k -= 0.06){
           높이쓰기(k);
           if(dd.body.scrollHeight <= 목표) return;
         }
         높이쓰기(1);
+      }
+      /* 그래도 넘치면 사진 틀만 한 번 더 줄여 본다 */
+      for(let w = 112; w >= 52; w -= 6){
+        뿌리.style.setProperty("--shb", w + "mm");
+        for(let k = 0.8; k >= 0.44; k -= 0.12){
+          높이쓰기(k);
+          if(dd.body.scrollHeight <= 목표) return;
+        }
       }
       높이쓰기(0.44);
     } catch(e){}
@@ -11590,13 +11643,16 @@ function xlPicSpots(s2, spots, cap){
       const 단 = Math.floor(i / 2), 옆 = i % 2;
       const yPt = (sp.line * XLP.line) + 4 + 단 * (XLP.h + XLP.gap);
       const at = xlRowAt(s2, 12, 31, yPt);
-      let cy = Math.round(XLP.h * XLP.pt);
-      let cx = Math.round(cy * (정.w / 정.h));
-      if(cx > 칸폭){ cx = 칸폭; cy = Math.round(cx * (정.h / 정.w)); }
+      /* 틀은 어디서나 같은 크기 — 그 안에 비율 그대로 넣고 가운데로 민다 */
+      const 틀H = Math.round(XLP.h * XLP.pt), 틀W = 칸폭;
+      const 비 = Math.min(틀W / 정.w, 틀H / 정.h);
+      const cx = Math.max(1, Math.round(정.w * 비)), cy = Math.max(1, Math.round(정.h * 비));
+      const 왼 = 옆 ? Math.floor(폭EMU / 2) : 2 * XLP.px;
       out.push({ id: p.id, cx: cx, cy: cy,
                  col: 1,                                   /* B 칸(0부터) */
-                 colOff: 옆 ? Math.floor(폭EMU / 2) : 2 * XLP.px,
-                 row: at.row, rowOff: Math.round(at.off * XLP.pt),
+                 colOff: 왼 + Math.round((틀W - cx) / 2),
+                 row: at.row,
+                 rowOff: Math.round(at.off * XLP.pt + (틀H - cy) / 2),
                  nm: "현장사진 " + (out.length + 1) });
     });
   });
