@@ -4358,7 +4358,7 @@ function aPdfGo(fr, 이름, 가로, key, 날, 맞춤, 꼬리, 여백){
                        windowWidth: d.body.scrollWidth || (가로 ? 1062 : 710) },
         jsPDF: { unit: "mm", format: "a4", orientation: 가로 ? "landscape" : "portrait", compress: true },
         pagebreak: { mode: ["css", "legacy"],
-                     avoid: ["img", ".doc-block", ".ar-pt tr", ".pdfhd", ".shot", ".ae-row",
+                     avoid: ["img", ".doc-block", ".pdfhd", ".shot", ".ae-row",
                              ".sign", ".sig", ".fi", ".fg", ".items > div",
                              /* 새 양식 — 지적 한 건 · 결재칸은 쪼개지 않는다.
                                 줄(tr)·칸(td) 은 절대 넣지 말 것 — 표 자리가 어긋난다 */
@@ -8294,6 +8294,9 @@ window.__ad = {
   /* 지시서 사진 점검용 */
   idr: function(k){ return idrOf(k); },
   idrEd: function(k){ return idrEditHTML(k); },
+  evItems: function(k){ const r = aEvalSum(k); return r.items.map(function(it){
+    const st = aStdOf(it, k);
+    return { c: it.c, i: String(it.i||"").slice(0,30), a: String(st.a||"").slice(0,24) }; }); },
   idrPut: function(k, v){ return idrPut(k, v); },
   phAdd: function(k, si, ii, files){ return idrPhAdd(k, si, ii, files); },
   phOf: function(k, pid){ return aPicLive(idrBag(k, pid)).length; },
@@ -10743,8 +10746,9 @@ function xPCss(land){
     + '.right{ width:64%; margin-left:auto; }'
     + 'thead{ display:table-header-group; }'
     /* 긴 칸은 쪽을 넘겨 이어 간다. 쪼개면 안 되는 것은 아래에서 따로 막는다 (2026-12-08) */
-    + (land ? 'tr{ page-break-inside:avoid; }'
-            : '.pr tbody tr, .sign tr, .foot tr{ page-break-inside:avoid; }')
+    /* 줄(tr)에는 쪽나눔 금지를 걸지 않는다 — html2pdf 가 줄 앞에 빈 칸을 끼워
+       표가 한 칸씩 밀린다(2026-12-11 점검Sheet 에서 확인). 칸 안쪽만 지킨다. */
+    + '.doc-block, .shot, .ae-row{ page-break-inside:avoid; }'
     /* 칸 맞춤 표 — 번호 · 이름표 · 내용 */
     + '.gt{ width:100%; table-layout:fixed; }'
     + '.gt td{ border:0; padding:0.8mm 2mm; vertical-align:top; }'
@@ -10815,6 +10819,23 @@ function xPCss(land){
     /* 올려 둔 쪽·사진을 한 쪽에 하나씩 */
     + '.pgimg{ text-align:center; }'
     + '.pgimg img{ max-width:100%; max-height:270mm; }'
+    /* (구) 38항목 점검Sheet — 받아 둔 양식 그대로 */
+    + '.evw{ font-size:7.4pt; }'
+    + '.ev-t{ font-size:15pt; font-weight:800; text-align:center; margin:0 0 3mm; }'
+    + '.ev-m{ width:52%; table-layout:fixed; margin:0 0 1.6mm; }'
+    + '.ev-m td{ border:1px solid #222; padding:0.9mm 2mm; font-size:8pt; }'
+    + '.ev-k{ text-align:center; font-weight:700; white-space:nowrap; }'
+    + '.ev-r{ text-align:right; font-weight:700; font-size:8pt; margin:0 0 1.2mm; }'
+    + '.ev{ table-layout:fixed; }'
+    + '.ev th{ font-size:7.8pt; font-weight:700; text-align:center; vertical-align:middle;'
+    +   ' background:#F4F6F8; padding:1.2mm 1mm; }'
+    + '.ev td{ font-size:7.4pt; vertical-align:middle; padding:1.1mm 1.4mm; line-height:1.45; }'
+    + '.ev-g{ text-align:center; font-weight:700; }'
+    + '.ev-i{ text-align:left; }'
+    + '.ev-s{ text-align:left; }'
+    + '.ev-n{ text-align:center; }'
+    + '.ev-h{ text-align:left; }'
+    + '.ev-sum td{ font-weight:700; text-align:center; background:#F4F6F8; }'
     + '.gn{ width:9%; text-align:right; color:#555; }'
     + '.gb{ font-weight:800; }'
     + '.gl{ width:13%; color:#555; }'
@@ -11265,7 +11286,81 @@ function aFixBodyHTML(key, 사진){
 }
 
 /* 현장평가 점검Sheet — 눕혀 찍는다 */
+/* ── (구) 38항목 점검Sheet — 받아 둔 양식 그대로 여덟 칸 (2026-12-11) ──────
+   A 구분 · B 평가항목 · C/D/E 평가기준(A 우수 / B 보통 / C 미흡)
+   · F 제조업자 평가결과 · G 제조판매업자 평가결과 · H 근거 자료 및 개선 지적 사항    */
+function aPdfEvalOld(key){
+  const r = aEvalSum(key);
+  const items = r.items, ev = r.ev;
+  const meta = aNoteOf(key);
+  const co = String(key).split("|")[2] || "";
+  const 점 = { A: 3, B: 2, C: 1 };
+
+  /* 구분이 같은 줄끼리 묶는다 */
+  const span = {};
+  items.forEach(function(it, i){
+    let j = i;
+    for(; j >= 0; j--){ if(!j || items[j - 1].c !== it.c) break; }
+    span[j] = (span[j] || 0) + 1;
+  });
+
+  let 자체합 = 0, 올리브합 = 0;
+  const rows = items.map(function(it, i){
+    const g = aGrade(items, ev, i);
+    const st = aStdOf(it, key);
+    const cell = ev[i] || {};
+    const basis = (cell.b !== undefined) ? cell.b : aBasisOf(key, it);
+    const note = cell.n2 || cell.n || "";
+    if(it.m) 자체합 += (점[it.m] || 0);
+    if(g) 올리브합 += (점[g] || 0);
+    return '<tr>'
+      + (span[i] ? '<td class="ev-g" rowspan="' + span[i] + '">' + xP(it.c) + '</td>' : "")
+      + '<td class="ev-i">' + xP(it.i) + '</td>'
+      + '<td class="ev-s">' + xP(st.a || "") + '</td>'
+      + '<td class="ev-s">' + xP(st.b || "") + '</td>'
+      + '<td class="ev-s">' + xP(st.cc || "") + '</td>'
+      + '<td class="ev-n">' + (it.m ? (점[it.m] || "") : "") + '</td>'
+      + '<td class="ev-n"><b>' + (g ? (점[g] || "") : "") + '</b></td>'
+      + '<td class="ev-h">' + xP([basis, note].filter(Boolean).join("\n")) + '</td>'
+      + '</tr>';
+  }).join("");
+
+  const 만점 = items.length * 3;
+  const 환 = function(v){ return 만점 ? (v * 100 / 만점) : 0; };
+  return '<div class="evw">'
+    + '<div class="ev-t">별첨. 제조업자의 제조·품질관리의 확인서 점검 Sheet</div>'
+    + '<table class="ev-m"><colgroup><col style="width:13%"><col></colgroup>'
+    +   '<tr><td class="ev-k">협 력 업 체</td><td class="ev-v">' + xP(co) + '</td></tr>'
+    +   '<tr><td class="ev-k">평　 가 　일</td><td class="ev-v">' + esc(meta.evAt || "") + '</td></tr>'
+    +   '<tr><td class="ev-k">평　 가 　자</td><td class="ev-v">' + xP(meta.evBy || "") + '</td></tr>'
+    + '</table>'
+    + '<div class="ev-r">기준 : A(3점), B(2점), C(1점)</div>'
+    + '<table class="ev"><colgroup>'
+    +   '<col style="width:5.63%"><col style="width:25.64%">'
+    +   '<col style="width:13.64%"><col style="width:13.64%"><col style="width:13.64%">'
+    +   '<col style="width:5.68%"><col style="width:5.68%"><col style="width:16.45%"></colgroup>'
+    + '<thead>'
+    +   '<tr><th rowspan="2">구분</th><th rowspan="2">평가항목</th><th colspan="3">평가기준</th>'
+    +     '<th rowspan="2">제조업자<br/>평가결과</th><th rowspan="2">제조판매업자<br/>평가결과</th>'
+    +     '<th rowspan="2">근거 자료 및<br/>개선 지적 사항</th></tr>'
+    +   '<tr><th>A (우수)</th><th>B (보통)</th><th>C (미흡)</th></tr>'
+    + '</thead>'
+    + '<tbody>' + rows
+    +   '<tr class="ev-sum"><td colspan="5">합　　　　계</td>'
+    +     '<td class="ev-n">' + (자체합 || "") + '</td>'
+    +     '<td class="ev-n"><b>' + (올리브합 || "") + '</b></td><td></td></tr>'
+    +   '<tr class="ev-sum"><td colspan="5">100점 환산기준</td>'
+    +     '<td class="ev-n">' + (자체합 ? 환(자체합).toFixed(2) : "") + '</td>'
+    +     '<td class="ev-n"><b>' + (올리브합 ? 환(올리브합).toFixed(2) : "") + '</b></td>'
+    +     '<td class="ev-h">합계 × ' + (만점 ? (100 / 만점).toFixed(7) : "") + ' (소수 둘째자리까지)</td></tr>'
+    + '</tbody></table></div>';
+}
+
 function aPdfEval(key){
+  /* (구) 38항목이면 받아 둔 양식 그대로 — 엑셀과 같은 기준 (2026-12-11) */
+  try {
+    if(formVer(key) !== "v2" && aEvalSum(key).items.length === 38) return aPdfEvalOld(key);
+  } catch(e){ console.warn("점검Sheet 양식", e); }
   const r = aEvalSum(key);
   const items = r.items, ev = r.ev;
   const meta = aNoteOf(key);
