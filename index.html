@@ -2301,6 +2301,9 @@
                    border:0; border-radius:50%; background:rgba(17,24,39,.72); color:#fff;
                    font-size:12px; line-height:20px; cursor:pointer; }
   .idr-ph-grid .x:hover{ background:#c0392b; }
+  .idr-ph-grid .pno{ position:absolute; top:3px; left:3px; padding:1px 6px;
+                     border-radius:5px; background:rgba(17,24,39,.78); color:#fff;
+                     font-size:10.5px; font-weight:800; letter-spacing:.02em; }
   .idr-ph-grid .cap{ width:132px; margin-top:4px; padding:3px 5px; font-size:11px;
                      border:1px solid #e5e7eb; border-radius:5px; font-weight:400; }
   .idr-ph-bar{ display:flex; align-items:center; gap:9px; margin-top:7px; }
@@ -5068,13 +5071,16 @@ function aFixGroups(key){
 }
 /* 양식 글 — 확인서 [개선 지적 사항] · 개선지시서 [2. 개선 사항] 이 함께 쓴다 */
 function aFixText(key){
+  let 차례 = -1;
   return aFixGroups(key).map(function(g, gi){
     return (gi + 1) + ". " + g.cat + "\n"
       + g.items.map(function(it, i){
-          const L = [" " + (i + 1) + ") " + String(it.title || "").trim()];
+          차례 += 1;
+          const L = [" " + (i + 1) + ") " + String(it.title || "").trim()
+                     + (typeof aShotTag === "function" ? aShotTag(key, 차례) : "")];
           const pre = function(t, v){
             v = String(v == null ? "" : v).trim();
-            if(!v) return "";
+            if(!v || (typeof aBlank === "function" && aBlank(v))) return "";
             const head = " - " + t + ": ";
             return head + v.split("\n").join("\n" + " ".repeat(head.length));
           };
@@ -9417,6 +9423,15 @@ function idrShrink(file){
 }
 
 /* 한 항목의 사진 칸을 다시 그린다 — 적던 글은 건드리지 않는다 */
+/* 화면 썸네일에 붙는 P-번호 — 별첨과 같은 번호를 쓴다 */
+function idrPNo(key, picId){
+  try {
+    aShotClear();
+    const n = aShotNo(key).map[picId];
+    return n ? aPNo(n) : "";
+  } catch(e){ return ""; }
+}
+
 function idrPhPaint(key, si, ii){
   const wrap = document.querySelector('[data-idred="' + String(key).replace(/"/g, "&quot;") + '"]');
   if(!wrap) return;
@@ -9428,6 +9443,7 @@ function idrPhPaint(key, si, ii){
   box.querySelector(".idr-ph-grid").innerHTML = ps.map(function(p){
     return '<figure data-idrpic="' + esc(p.id) + '">'
       + '<img src="' + (p.url || "") + '" alt="' + esc(p.name || "") + '" loading="lazy" />'
+      + '<span class="pno">' + esc(idrPNo(key, p.id)) + '</span>'
       + '<button type="button" class="x" data-idrpicdel="' + esc(p.id) + '" title="이 사진 빼기">✕</button>'
       + '<input class="cap" data-idrpiccap="' + esc(p.id) + '" value="' + esc(caps[p.id] || "")
       +   '" placeholder="설명 (선택)" />'
@@ -9481,6 +9497,7 @@ async function idrPhAdd(key, si, ii, files){
     if(말) 말.textContent = "사진 담는 중 … (" + (i + 1) + "/" + list.length + ")";
     const f = await idrShrink(list[i]);
     if(f) await aPicAdd(bag, f);
+    try { aShotClear(); } catch(e){}
     idrPhPaint(key, si, ii);
   }
   if(말) 말.textContent = "";
@@ -9496,6 +9513,7 @@ function idrPhHTML(key, si, ii, it){
     +   ps.map(function(p){
           return '<figure data-idrpic="' + esc(p.id) + '">'
             + '<img src="' + (p.url || "") + '" alt="' + esc(p.name || "") + '" loading="lazy" />'
+            + '<span class="pno">' + esc(idrPNo(key, p.id)) + '</span>'
             + '<button type="button" class="x" data-idrpicdel="' + esc(p.id) + '" title="이 사진 빼기">✕</button>'
             + '<input class="cap" data-idrpiccap="' + esc(p.id) + '" value="' + esc(caps[p.id] || "")
             +   '" placeholder="설명 (선택)" />'
@@ -9504,7 +9522,8 @@ function idrPhHTML(key, si, ii, it){
     + '</div>'
     + '<div class="idr-ph-bar">'
     +   '<button type="button" class="idr-ph-add" data-idrphadd="' + si + "::" + ii + '">＋ 사진 추가</button>'
-    +   '<span class="idr-ph-drop">여기로 끌어다 놓거나, 이 항목을 누른 뒤 <b>Ctrl+V</b></span>'
+    +   '<span class="idr-ph-drop">여기로 끌어다 놓거나, 이 항목을 누른 뒤 <b>Ctrl+V</b>'
+  +     ' · 설명은 별첨 사진 위에 그대로 찍힙니다</span>'
     +   '<span class="idr-ph-n">' + (ps.length ? ps.length + "장" : "") + '</span>'
     +   '<span class="idr-ph-say"></span>'
     + '</div>'
@@ -9537,6 +9556,7 @@ document.addEventListener("click", function(e){
     const p = box.dataset.idrph.split("::");
     if(!confirm("이 사진을 뺍니다. 계속할까요?")) return;
     aPicOff(idrBag(key, box.dataset.pid), del.dataset.idrpicdel).then(function(){
+      try { aShotClear(); } catch(e){}
       idrPhPaint(key, +p[0], +p[1]);
     });
     return;
@@ -9674,7 +9694,7 @@ function aFixCap(it, p){
 /* ── 사진을 같은 규격 판에 다시 그린다 (2026-12-11) ───────────────────
    html2canvas 는 object-fit 을 그리지 못해 사진을 칸 크기에 맞춰 늘려 버린다.
    그래서 뽑기 전에 640×427(3:2) 판 가운데에 비율 그대로 올려 다시 그려 둔다.   */
-const SHOT_W = 640, SHOT_H = 427, SHOT_BG = "#F8FAFC";
+const SHOT_W = 800, SHOT_H = 600, SHOT_BG = "#F8FAFC";   /* 4:3 — 별첨 기준 규격 */
 const _shotFit = {};
 
 function aShotOne(p){
@@ -9703,6 +9723,7 @@ function aShotOne(p){
 }
 /* 뽑기 전에 한 번 — 이 감사에 붙은 사진을 모두 같은 규격으로 만들어 둔다 */
 async function aShotPrep(key){
+  try { aShotClear(); } catch(e){}          /* 사진이 늘거나 줄었을 수 있으니 번호를 다시 매긴다 */
   const 벌 = [];
   try {
     aFixAll(key).forEach(function(it){
@@ -10587,6 +10608,22 @@ function xBig(S, idx){
   S.seen[k] = ni;
   return ni;
 }
+/* 굵은 글꼴 칸 모양을 새로 만들어 번호를 돌려준다 (별첨 장이 쓴다) */
+function xBold(S, pt){
+  const k = "b" + pt;
+  if(S.seen[k] !== undefined) return S.seen[k];
+  const f = '<font><b/><sz val="' + pt + '"/><color theme="1"/>'
+    + '<name val="맑은 고딕"/><family val="2"/><charset val="129"/></font>';
+  const nf = S.fonts.length;
+  S.fonts.push(f);
+  const nx = '<xf numFmtId="0" fontId="' + nf + '" fillId="0" borderId="0" xfId="0"'
+    + ' applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="top"'
+    + ' wrapText="1"/></xf>';
+  const ni = S.xfs.length;
+  S.xfs.push(nx);
+  S.seen[k] = ni;
+  return ni;
+}
 function xS11(xml, ref, S){
   const re = new RegExp('<c r="' + ref + '"((?:[^>"]|"[^"]*")*?)(/)?>');
   const m = xml.match(re);
@@ -10897,6 +10934,18 @@ function aDocCss(sec){
   +   ' break-inside:avoid; page-break-inside:avoid; }'
   + '.shf img{ display:block; width:100%; height:auto; border:0; }'
   + '.shc{ font-size:7.5pt; color:#444; margin-top:.8mm; line-height:1.35; }'
+  /* 별첨 — 두 칸 × 세 줄, 한 쪽에 여섯 장 */
+  + '.apx-say{ margin:3mm 0 0; font-size:9pt; color:#333; }'
+  + '.apx{ page-break-before:always; break-before:page; padding-top:2mm; }'
+  + '.apx-h{ font-size:10.7pt; font-weight:700; margin:0 0 5mm; }'
+  + '.apx-g{ width:min(100%, 188mm); table-layout:fixed;'
+  +   ' border-collapse:separate; border-spacing:0; }'
+  + '.apx-g td{ border:0; padding:0 4mm 7mm 0; vertical-align:top;'
+  +   ' break-inside:avoid; page-break-inside:avoid; }'
+  + '.apx-c{ font-size:7.6pt; font-weight:700; line-height:1.4; margin:0 0 1.4mm;'
+  +   ' min-height:7.6mm; }'
+  + '.apx-f{ border:0.25mm solid #CBD5E1; line-height:0; }'
+  + '.apx-f img{ display:block; width:100%; height:auto; border:0; }'
   + '.shots{ margin:1.2mm 0 .3mm; }'
   + '.shots img{ max-width:60mm; max-height:44mm; border:0.2mm solid #999;'
   +   ' margin:0 1.8mm 1.2mm 0; }'
@@ -10981,6 +11030,7 @@ function aPdfCF(key){
     + '<tr><td class="i lb" colspan="2">개선 지적 사항</td>'
     +   '<td class="i vl tv grow">' + (지적 || '<div>&nbsp;</div>') + '</td></tr>'
     + '</table>'
+    + (aShotNo(key).n ? '<div class="apx-say">※ 근거 사진은 별첨 페이지 참고</div>' : "")
     /* 결재표 — 양식 그대로 다섯 칸 (구분 · 직책 · 성명 · 서명 · 일자) */
     + '<div class="gap" style="height:' + (17.2 / 72 * 25.4).toFixed(2) + 'mm"></div>'
     + '<table class="bx sign2">'
@@ -10996,7 +11046,8 @@ function aPdfCF(key){
     +   '<td class="i lb">' + xP(V("aName")) + '</td>'
     +   '<td class="i lb">' + (xImg(V("aName"), 8.5) || '<span class="sgt">(서명)</span>') + '</td>'
     +   '<td class="i lb">' + esc(xKorDate(V("aAt") || V("wAt"))) + '</td></tr>'
-    + '</table>';
+    + '</table>'
+    + aApxHTML(key, "cf");
 }
 
 /* ── 2) 개선지시서  OI-01-002(0) ──────────────────────────────────────────
@@ -11025,14 +11076,17 @@ function aPdfCI(key){
     + '</td></tr>'
     + '<tr' + aH(30) + '><td class="vl">2. 개선 사항</td></tr>'
     + '<tr><td class="vl tv grow" style="padding:0 1.8mm 3mm 7.8mm">'
-    +   aFixBodyHTML(key, 1) + '</td></tr>'
+    +   aFixBodyHTML(key, 1)
+    +   (aShotNo(key).n ? '<div class="apx-say">※ 근거 사진은 별첨 페이지 참고</div>' : "")
+    +   '</td></tr>'
     + '<tr class="rt"' + aH(120) + '><td style="padding:3.5mm 0 3mm"><table class="s4">'
     +   줄("작성일자", xKorDate(V("wAt")))
     +   줄("화장품책임판매업자", V("seller") || "㈜올리브인터내셔널")
     +   줄("작성자", V("wName"), xImg(V("wName"), 8) || ' <span class="sgt">(서명)</span>')
     +   줄("책임판매관리자", V("mName"), xImg(V("mName"), 8.5) || ' <span class="sgt">(서명)</span>')
     + '</table></td></tr>'
-    + '</table>';
+    + '</table>'
+    + aApxHTML(key, "ci");
 }
 
 /* ── 3) 개선결과 평가서  OI-01-003(0) ─────────────────────────────────────
@@ -11107,22 +11161,103 @@ function aPdfER(key){
     + '</table>';
 }
 
+/* ══════ 사진은 본문에서 빼고 「별첨. 현장점검 근거 사진」 으로 (2026-12-11) ══════
+   받은 기준 문서([오투바이오] … 20261123.pdf 3쪽) 와 같은 꼴로 만든다.
+   · 본문에는 글만 — 제목 끝에 (사진 P-01) · (사진 P-03~05) 만 붙는다
+   · 사진은 뒷장에 두 칸 × 세 줄, 한 장 위에 P-번호와 설명
+   ════════════════════════════════════════════════════════════════════════ */
+
+/* 사진 연번 — 본문에 나오는 차례대로 P-01, P-02 … */
+let _apxMemo = { key: "", v: null };
+function aShotNo(key){
+  if(_apxMemo.key === key && _apxMemo.v) return _apxMemo.v;
+  const map = {}, per = [], list = [];
+  let n = 0, i = 0;
+  aFixGroups(key).forEach(function(g, gi){
+    g.items.forEach(function(it, ii){
+      const ps = aFixPics(key, it, "f");
+      if(ps.length){
+        const from = n + 1;
+        ps.forEach(function(p, pi){
+          n += 1; map[p.id] = n;
+          list.push({ n: n, p: p, it: it, cat: g.cat, 첫: pi === 0,
+                      no: (gi + 1) + "-" + (ii + 1) });
+        });
+        per[i] = { from: from, to: n };
+      }
+      i += 1;
+    });
+  });
+  const v = { map: map, per: per, list: list, n: n };
+  _apxMemo = { key: key, v: v };
+  return v;
+}
+function aShotClear(){ _apxMemo = { key: "", v: null }; }
+function aPNo(n){ return "P-" + ("0" + n).slice(-2); }
+/* 제목 끝에 붙는 (사진 …) */
+function aShotTag(key, idx){
+  const r = aShotNo(key).per[idx];
+  if(!r) return "";
+  return r.from === r.to ? " (사진 " + aPNo(r.from) + ")"
+                         : " (사진 " + aPNo(r.from) + "~" + ("0" + r.to).slice(-2) + ")";
+}
+/* 값이 사실상 비었는지 — 「-」 「—」 처럼 기호만 있는 것도 빈 것으로 본다 */
+function aBlank(v){
+  const z = String(v == null ? "" : v).replace(/[\s\-–—·.·:：]/g, "");
+  return z === "";
+}
+/* 별첨에 적을 한 줄 설명 */
+function aShotCap(key, r){
+  const 적은 = aFixCap(r.it, r.p);
+  if(적은) return 적은;                      /* 손으로 적은 설명이 가장 앞선다 */
+  const t = String(r.it.title || "").trim();
+  if(!r.첫) return t;                        /* 같은 항목 둘째 장부터는 제목만 */
+  let now = String(r.it.now || "").replace(/\r/g, "").split("\n")[0].trim();
+  now = now.replace(/^[-\s]*현황\s*[:：]\s*/, "");
+  if(now.length > 42) now = now.slice(0, 42) + "…";
+  return t + (now ? " (" + now + ")" : "");
+}
+
+/* 별첨 쪽 — 두 칸 × 세 줄, 한 쪽에 여섯 장 */
+function aApxHTML(key, sec){
+  const R = aShotNo(key);
+  if(!R.n) return "";
+  const co = aDocVal(key, sec, "co") || String(key).split("|")[2] || "";
+  const 날 = String(aDocVal(key, "cf", "at") || aDocVal(key, "ci", "at") || "").replace(/-/g, ".");
+  const 머리 = "별첨. 현장점검 근거 사진" + ((날 || co) ? " (" + [날, co].filter(Boolean).join(" ") + ")" : "");
+  const 쪽들 = [];
+  for(let i = 0; i < R.list.length; i += 6) 쪽들.push(R.list.slice(i, i + 6));
+  return 쪽들.map(function(한쪽, pi){
+    let body = "";
+    for(let i = 0; i < 한쪽.length; i += 2){
+      body += '<tr>' + [한쪽[i], 한쪽[i + 1]].map(function(r){
+        if(!r) return '<td></td>';
+        return '<td><div class="apx-c"><b>' + esc(aPNo(r.n)) + '</b> ' + esc(aShotCap(key, r)) + '</div>'
+          + '<div class="apx-f"><img src="' + esc(_shotFit[r.p.id] || r.p.url || "") + '" alt="" /></div></td>';
+      }).join("") + '</tr>';
+    }
+    return '<div class="apx"' + (pi === 0 ? ' id="apx1"' : '') + '>'
+      + '<div class="apx-h">' + esc(머리) + (쪽들.length > 1 ? " — " + (pi + 1) + "/" + 쪽들.length : "") + '</div>'
+      + '<table class="apx-g"><colgroup><col style="width:50%"><col style="width:50%"></colgroup>'
+      + body + '</table></div>';
+  }).join("");
+}
+
 /* 개선 사항 본문 — 확인서 [개선 지적 사항] · 개선지시서 [2. 개선 사항] 이 함께 쓴다 */
 function aFixBodyHTML(key, 사진){
-  const sh = function(it){
-    if(!사진) return "";
-    return aShotsHTML(aFixPics(key, it, "f"), it);
-  };
   const G = aFixGroups(key);
   if(!G.length) return "";
+  let 차례 = -1;
   return '<div class="fx">' + G.map(function(g, gi){
     return '<div class="fxb"><div class="fxg">' + esc((gi + 1) + ". " + g.cat) + '</div>'
       + g.items.map(function(it, i){
+          차례 += 1;
+          /* 사진은 본문에 넣지 않는다 — 제목 끝에 번호만 적고 뒷장 별첨으로 보낸다 */
+          const 꼬리 = aShotTag(key, 차례);
           return '<div class="fxi">'
-            + '<div class="fxt">' + esc(" " + (i + 1) + ") " + String(it.title || "").trim()) + '</div>'
-            + aKV("- 현황:", it.now)
-            + aKV("- 요청:", it.ask)
-            + sh(it)
+            + '<div class="fxt">' + esc(" " + (i + 1) + ") " + String(it.title || "").trim() + 꼬리) + '</div>'
+            + (aBlank(it.now) ? "" : aKV("- 현황:", it.now))
+            + (aBlank(it.ask) ? "" : aKV("- 요청:", it.ask))
             + '</div>';
         }).join("")
       + '</div>';
@@ -11275,6 +11410,11 @@ function aPdfOpen2(key, sec){
         줄들.forEach(function(tr, i){ if(본[i]) tr.style.height = (본[i] * k).toFixed(2) + "mm"; });
       };
       const 목표 = availPx - 24;          /* 쪽 경계에서 한 줄이 밀리지 않게 여유를 둔다 */
+      /* 별첨은 따로 넘어가는 쪽이므로 본문 높이만 잰다 */
+      const 별첨 = dd.getElementById("apx1");
+      const 본문높이 = function(){
+        return 별첨 ? 별첨.offsetTop : dd.body.scrollHeight;
+      };
       /* 글은 8.5pt 아래로는 줄이지 않는다 — 더 줄이면 읽기 어렵다(넘치면 두 쪽) */
       const 바닥 = Math.min(G.bd, 8.5);
       for(let pt = G.bd; pt >= 바닥; pt -= 0.5){
@@ -11283,7 +11423,7 @@ function aPdfOpen2(key, sec){
         뿌리.style.setProperty("--shb", Math.max(118, 168 * (pt / G.bd)).toFixed(0) + "mm");
         for(let k = 1; k >= 0.44; k -= 0.06){
           높이쓰기(k);
-          if(dd.body.scrollHeight <= 목표) return;
+          if(본문높이() <= 목표) return;
         }
         높이쓰기(1);
       }
@@ -11292,7 +11432,7 @@ function aPdfOpen2(key, sec){
         뿌리.style.setProperty("--shb", w + "mm");
         for(let k = 0.8; k >= 0.44; k -= 0.12){
           높이쓰기(k);
-          if(dd.body.scrollHeight <= 목표) return;
+          if(본문높이() <= 목표) return;
         }
       }
       높이쓰기(0.44);
@@ -11307,7 +11447,9 @@ function aPdfOpen2(key, sec){
       const g = dd && dd.querySelector(".grow");
       if(!g) return;
       g.style.height = "";
-      const 높 = dd.body.scrollHeight, 남 = availPx - 높;
+      const 별 = dd.getElementById("apx1");
+      const 높 = 별 ? 별.offsetTop : dd.body.scrollHeight;
+      const 남 = availPx - 높;
       if(남 > 10 && 높 <= availPx) g.style.height = (g.offsetHeight + 남 - 8) + "px";
     } catch(e){}
   };
@@ -11659,6 +11801,107 @@ function xlPicSpots(s2, spots, cap){
   return out;
 }
 
+/* ══════ 엑셀 「별첨_현장사진」 장 (2026-12-11) ══════
+   개선지시서 장에는 글과 (사진 P-01) 만 남기고, 사진은 새 장으로 뺀다.
+   받은 기준 문서처럼 맨 위 제목 + 두 칸 그리드(P-번호 설명 + 같은 크기 사진).   */
+
+const XAPX = { col: 30, w: 14, 사진W: 196, 사진H: 147, 글H: 26, 빈H: 10, px: 9525, pt: 12700 };
+
+/* 별첨 장 하나를 통째로 짠다 — 칸 너비·줄 높이·글만. 그림은 drawing 으로 따로 매단다 */
+function xlApxSheet(머리, 벌, 모양){
+  const ST = 모양 || { 제목: 0, 설명: 0 };
+  const 줄 = [];
+  let r = 1;
+  const 글칸 = function(row, col, v, st){
+    return '<c r="' + xCol(col) + row + '"' + (st ? ' s="' + st + '"' : "")
+      + ' t="inlineStr"><is><t xml:space="preserve">' + xEsc(v) + '</t></is></c>';
+  };
+  줄.push('<row r="1" ht="30" customHeight="1">' + 글칸(1, 1, 머리, ST.제목) + '</row>');
+  r = 2;
+  const 자리 = [];                                   /* 그림 앉힐 자리 */
+  for(let i = 0; i < 벌.length; i += 2){
+    const 두장 = [벌[i], 벌[i + 1]];
+    줄.push('<row r="' + r + '" ht="' + XAPX.글H + '" customHeight="1">'
+      + 두장.map(function(x, k){ return x ? 글칸(r, 1 + k * 2, x.cap, ST.설명) : ""; }).join("")
+      + '</row>');
+    r += 1;
+    두장.forEach(function(x, k){
+      if(x) 자리.push({ id: x.id, row: r - 1, col: k * 2, w: x.w, h: x.h });  /* 0부터 센다 */
+    });
+    줄.push('<row r="' + r + '" ht="' + XAPX.사진H + '" customHeight="1"/>');
+    r += 1;
+    줄.push('<row r="' + r + '" ht="' + XAPX.빈H + '" customHeight="1"/>');
+    r += 1;
+  }
+  const xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    + '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    + ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+    + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+    + '<dimension ref="A1:D' + Math.max(1, r) + '"/>'
+    + '<sheetViews><sheetView workbookViewId="0"/></sheetViews>'
+    + '<sheetFormatPr defaultRowHeight="16.5"/>'
+    + '<cols><col min="1" max="1" width="' + XAPX.w * 3 + '" customWidth="1"/>'
+    +   '<col min="2" max="2" width="2" customWidth="1"/>'
+    +   '<col min="3" max="3" width="' + XAPX.w * 3 + '" customWidth="1"/>'
+    +   '<col min="4" max="4" width="2" customWidth="1"/></cols>'
+    + '<sheetData>' + 줄.join("") + '</sheetData>'
+    + '<pageMargins left="0.3" right="0.3" top="0.5" bottom="0.5" header="0.3" footer="0.3"/>'
+    + '<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>'
+    + '</worksheet>';
+  return { xml: xml, 자리: 자리 };
+}
+
+/* 사진 자리를 EMU 로 — 같은 크기 틀 안에 비율 그대로 가운데 */
+function xlApxAnchors(자리){
+  const 틀W = Math.round(XAPX.w * 3 * 7 + 5) * XAPX.px;      /* 칸 너비 → px → EMU */
+  const 틀H = Math.round(XAPX.사진H * XAPX.pt);
+  return 자리.map(function(a, i){
+    const 비 = Math.min(틀W / a.w, 틀H / a.h);
+    const cx = Math.max(1, Math.round(a.w * 비)), cy = Math.max(1, Math.round(a.h * 비));
+    return { id: a.id, cx: cx, cy: cy, col: a.col,
+             colOff: Math.round((틀W - cx) / 2),
+             row: a.row, rowOff: Math.round((틀H - cy) / 2),
+             nm: "근거사진 " + (i + 1) };
+  });
+}
+
+/* 책에 장 하나를 더한다 — 장 번호는 4 로 고정(양식이 세 장이므로) */
+function xlApxAdd(files, 머리, 벌, 모양){
+  if(!벌.length) return { files: files, 자리: null };
+  const dec = new TextDecoder("utf-8");
+  const at = {};
+  files.forEach(function(f, i){ at[f.name] = i; });
+  const txt = function(d){ return (typeof d === "string") ? d : dec.decode(d); };
+  const 짠 = xlApxSheet(머리, 벌, 모양);
+  const no = 4;
+
+  files.push({ name: "xl/worksheets/sheet" + no + ".xml", data: 짠.xml });
+  files.push({ name: "xl/worksheets/_rels/sheet" + no + ".xml.rels",
+    data: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+      + '</Relationships>' });
+
+  /* 책 목록 · 관계 · 부품 목록 */
+  let wb = txt(files[at["xl/workbook.xml"]].data);
+  wb = wb.replace("</sheets>",
+    '<sheet name="별첨_현장사진" sheetId="90" r:id="rIdApx"/></sheets>');
+  files[at["xl/workbook.xml"]] = { name: "xl/workbook.xml", data: wb };
+
+  let wr = txt(files[at["xl/_rels/workbook.xml.rels"]].data);
+  wr = wr.replace("</Relationships>",
+    '<Relationship Id="rIdApx" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"'
+    + ' Target="worksheets/sheet' + no + '.xml"/></Relationships>');
+  files[at["xl/_rels/workbook.xml.rels"]] = { name: "xl/_rels/workbook.xml.rels", data: wr };
+
+  let ct = txt(files[at["[Content_Types].xml"]].data);
+  ct = ct.replace("</Types>",
+    '<Override PartName="/xl/worksheets/sheet' + no + '.xml"'
+    + ' ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+  files[at["[Content_Types].xml"]] = { name: "[Content_Types].xml", data: ct };
+
+  return { files: files, 자리: { 4: xlApxAnchors(짠.자리) } };
+}
+
 /* 사진 몸을 먼저 받아 두고 엑셀을 짠다 */
 async function aXlDocsGo(key, only){
   try { await xlPicLoad(key); } catch(e){ _xlPic = {}; }
@@ -11755,16 +11998,8 @@ function aXlDocs(key, only){
   /* 지적 사항은 세 문서가 한 벌을 함께 쓴다 */
   const cfF = aFixText(key);
   s1 = xS11(xFit(xSet(s1, "F17", cfF), 17, 21, cfF, 50), "F17", SY);
-  /* 개선 사항 — 사진이 붙은 항목은 그 아래에 자리를 비워 두고 그림을 앉힌다 */
-  let 사진자리 = null;
-  const 있나 = Object.keys(_xlPic || {}).length > 0;
-  if(있나){
-    const 짜 = xlFixTextWithGaps(key);
-    s2 = xS11(xFit(xSet(s2, "B12", 짜.text), 12, 31, 짜.text, 64), "B12", SY);
-    사진자리 = { 2: xlPicSpots(s2, 짜.spots, 64) };
-  } else {
-    s2 = xS11(xFit(xSet(s2, "B12", cfF), 12, 31, cfF, 64), "B12", SY);
-  }
+  /* 개선 사항 — 글만 넣는다. 사진은 별첨 장으로 뺀다 (2026-12-11) */
+  s2 = xS11(xFit(xSet(s2, "B12", cfF), 12, 31, cfF, 64), "B12", SY);
 
   /* 네모는 따로 두르지 않는다 — 양식이 이미 두른 것만 쓴다.
      실제 문서를 보면 개선 사항 자리에는 네모가 없다. */
@@ -11812,8 +12047,32 @@ function aXlDocs(key, only){
              : (no === 2) ? [V("ci", "wName"), V("ci", "mName")]
              :              [V("er", "wName"), V("er", "mName")];
   });
-  files = xSignAdd(files, plan, { 1: d1, 2: d2, 3: 0 },
-                   (사진자리 && (!only || XL_SHEET[only] === 2)) ? 사진자리 : null);
+  /* 별첨_현장사진 장 — 사진이 한 장이라도 있으면 만든다 */
+  let 사진자리 = null;
+  try {
+    const R = aShotNo(key);
+    const 벌 = R.list.map(function(x){
+      const 몸 = _xlPic[x.p.id];
+      if(!몸) return null;
+      return { id: x.p.id, w: 몸.w, h: 몸.h,
+               cap: aPNo(x.n) + " " + aShotCap(key, x) };
+    }).filter(Boolean);
+    if(벌.length){
+      const 날2 = String(V("cf", "at") || V("ci", "at") || "").replace(/-/g, ".");
+      const 머리 = "별첨. 현장점검 근거 사진"
+        + ((날2 || co) ? " (" + [날2, (V("ci", "co") || co)].filter(Boolean).join(" ") + ")" : "");
+      const 된 = xlApxAdd(files, 머리, 벌,
+                          { 제목: xBold(SY, 12), 설명: xBold(SY, 8) });
+      files = 된.files;
+      사진자리 = 된.자리;
+      plan[4] = [];        /* 그림만 매달 장 — 서명은 없다 */
+      /* 방금 만든 굵은 글꼴을 모양 파일에 다시 적는다 (put 은 이미 지나갔다) */
+      const si = files.findIndex(function(f){ return f.name === "xl/styles.xml"; });
+      if(si >= 0) files[si] = { name: "xl/styles.xml", data: xStyOut(SY) };
+    }
+  } catch(e){ console.warn("별첨 장", e); }
+
+  files = xSignAdd(files, plan, { 1: d1, 2: d2, 3: 0 }, 사진자리);
 
   xSave(xzWrite(files), xName(title + "_" + co + (at ? "_" + at : "")) + ".xlsx");
 }
