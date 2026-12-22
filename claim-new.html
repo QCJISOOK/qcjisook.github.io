@@ -298,6 +298,140 @@ async function 서버내려받기(f){
   return new Blob([buf], { type: j.type || f.type || 'application/octet-stream' });
 }
 
+/* ── 제조사 클레임 접수 메일 ─────────────────
+   02_제조업체_이슈현황 에 있던 기능을 그대로 옮겨 놓았다.
+   값을 주소에 실어 접수 화면을 열고, 그 화면이 물어 오면 사진까지 넘겨준다.
+   **보내기는 사람이 한다** — 여기서는 칸만 채워 준다. */
+const 메일주소 = 'https://claim-mailer.vercel.app/';
+const 메일출처 = 'https://claim-mailer.vercel.app';
+
+/* 주소에 실릴 이름 → 보따리 안의 이름 (받는 쪽이 읽는 이름이다) */
+const 메일이름 = {
+  company: '제조사', brand: '브랜드', code: '품번', product: '제품명',
+  lot: 'Lot No.', exp: '사용기한', first: '최초 접수일자',
+  custRecv: '고객 클레임 접수일자', recv: '제조사 클레임 접수일자',
+  stage: '사전 · 사후', claimType: '클레임 유형', erpNo: 'ERP 부적합번호',
+  title: '이슈명', detail: '클레임 내용', cause: '원인 분석'
+};
+
+/* 화면에 보이는 그대로 한 벌 */
+function 메일보따리(c){
+  const 유형 = [c.mid, c.ty].filter(Boolean).join(' · ');
+  const erp = /^\d{12}$/.test(String(c.no || '')) ? c.no : '';
+  return {
+    '제조사': c.co || '',
+    '브랜드': c.br || '',
+    '품번': c.cd || '',
+    '제품명': c.pr || '',
+    'Lot No.': c.lot || '',
+    '사용기한': c.exp || '',
+    '최초 접수일자': c.first || c.cust || '',
+    '고객 클레임 접수일자': c.cust || '',
+    '제조사 클레임 접수일자': c.recv || '',
+    '사전 · 사후': c.kind || '',
+    '클레임 유형': 유형,
+    'ERP 부적합번호': erp,
+    '이슈명': c.cl || '',
+    '클레임 내용': c.full || c.cl || '',
+    '원인 분석': c.cause || c.proc || ''
+  };
+}
+
+function 날것읽기(blob){
+  return new Promise((됩, 안됩) => {
+    const fr = new FileReader();
+    fr.onload  = () => 됩(String(fr.result));
+    fr.onerror = () => 안됩(fr.error);
+    fr.readAsDataURL(blob);
+  });
+}
+
+/* 사진은 주소로 못 실는다 — data: 로 바꿔 postMessage 로 넘긴다.
+   media/claim/… 은 같은 곳에서 바로, 공동 기록 서버 것은 서버를 거쳐 받는다. */
+async function 메일사진(shots){
+  const 벌 = [];
+  for (let i = 0; i < shots.length; i++){
+    const p = shots[i] || {};
+    try {
+      const 주소 = p.d || '';
+      let url = '';
+      if (/^data:image\//.test(주소))        url = 주소;
+      else if (p.drive && 알맹이방[p.drive]) url = 알맹이방[p.drive];
+      else if (p.drive){
+        url = await 날것읽기(await 서버내려받기(p));
+        알맹이방[p.drive] = url;
+      } else if (주소){
+        const r = await fetch(주소, { cache: 'no-store' });
+        if (!r.ok) continue;
+        url = await 날것읽기(await r.blob());
+      }
+      if (!/^data:image\//.test(url)) continue;
+      const 끝 = (url.match(/^data:image\/(\w+)/) || [])[1] || 'jpg';
+      /* 한글 파일 이름은 받는 쪽에서 저장이 안 된다 — 영문으로 보낸다 */
+      벌.push({ name: 'claim-photo-' + (i + 1) + '.' + (끝 === 'jpeg' ? 'jpg' : 끝),
+                 cap: p.c || '', url: url });
+    } catch (e){}
+  }
+  return 벌;
+}
+
+/* 접수 화면이 물어 올 때까지 잠긐 들고 있는다 — 10분 뒤엔 버린다 */
+const 메일대기 = {};
+window.addEventListener('message', function(e){
+  if (e.origin !== 메일출처) return;                 /* 그 사이트에서 온 것만 */
+  if (!e.data || e.data.ix !== 'ask' || !e.source) return;
+  const 열쇠 = Object.keys(메일대기);
+  const p = 메일대기[e.data.key] || 메일대기[열쇠[열쇠.length - 1]];
+  if (!p) return;
+  /* 사진이 아직 안 들어왔으면 다 들어온 뒤에 대답한다 */
+  Promise.resolve(p.shots).then(function(사진){
+    try { e.source.postMessage({ ix: 'claim', bag: p.bag, shots: 사진 || [] }, 메일출처); } catch (err){}
+  });
+});
+
+function 메일열기(c, 알림){
+  const bag = 메일보따리(c);
+  const q = new URLSearchParams();
+  Object.keys(메일이름).forEach(function(이름){
+    const v = String(bag[메일이름[이름]] == null ? '' : bag[메일이름[이름]]).trim();
+    if (v) q.set(이름, v);
+  });
+  const 열쇠 = String(c.no || c.k || '');
+  q.set('ixkey', 열쇠);
+
+  const 글 = Object.keys(bag)
+    .filter(t => String(bag[t] == null ? '' : bag[t]).trim())
+    .map(t => t + ' : ' + bag[t]).join('\n');
+
+  /* 사진은 받아 오는 데 시간이 걸린다 — 창은 먼저 열고 알맹이는 뒤따라가게 한다.
+     (기다렸다 열면 브라우저가 새 창을 막는다) */
+  const 사진들 = c.shots || [];
+  메일대기[열쇠] = { bag: bag, shots: 메일사진(사진들) };
+  setTimeout(function(){ delete 메일대기[열쇠]; }, 600000);
+
+  const 주소 = 메일주소 + '?' + q.toString();
+  let 창 = null;
+  try { 창 = window.open(주소, '_blank'); } catch (e){}
+  if (!창){
+    const a = document.createElement('a');
+    a.href = 주소; a.target = '_blank';
+    document.body.appendChild(a); a.click();
+    setTimeout(() => a.remove(), 4000);
+  }
+
+  const 말 = function(됨){
+    const 꼬리 = 사진들.length ? (' · 사진 ' + 사진들.length + '장 함께') : '';
+    알림(됨
+      ? { t: '접수 화면을 열었습니다' + 꼬리 + ' · 칸이 안 차면 붙여넣기(Ctrl+V) 하세요', 글: '' }
+      : { t: '접수 화면을 열었습니다' + 꼬리 + ' · 복사가 막혀 아래 글칸에 담았습니다', 글: 글, 나쁨: true });
+  };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(글).then(() => 말(1), () => 말(0));
+    else 말(0);
+  } catch (e){ 말(0); }
+}
+
 /* ── 꼴 ─────────────────────────────────────────────────── */
 const ST = {
   '접수':   { t:'접수 대기', chip:'bg-slate-100 text-slate-700 ring-slate-200',        dot:'bg-slate-400', bar:'bg-slate-300' },
@@ -652,8 +786,9 @@ function Detail({ c, onClose, onSave, late, 손댐, 올리기, 빼기첨부 }) {
   const [완료창, set완료창] = useState(false);
   const [완료일, set완료일] = useState('');
   const [완료메모, set완료메모] = useState('');
+  const [메일말, set메일말] = useState(null);     /* 접수 화면을 열고 난 뒤의 쪽지 */
   useEffect(() => {
-    setEdit(false); setDraft(null); setBig(null); set열린(-1); set완료창(false);
+    setEdit(false); setDraft(null); setBig(null); set열린(-1); set완료창(false); set메일말(null);
     /* 다른 건을 열면 늘 맨 위부터 — 앞 건에서 내려 둔 자리가 남아 머리가 잘려 보이던 것 */
     if (본문.current) 본문.current.scrollTop = 0;
   }, [c && c.k]);
@@ -778,6 +913,23 @@ function Detail({ c, onClose, onSave, late, 손댐, 올리기, 빼기첨부 }) {
           <Ic p={P.x} cls="w-[18px] h-[18px]" />
         </button>
       </header>
+
+      {!edit && (
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-ink-100 bg-ink-50/70 px-6 py-2.5">
+          <button onClick={() => 메일열기(d, set메일말)}
+            title="이 건의 값을 실어 제조사 클레임 접수 화면을 엽니다 — 보내기는 사람이 합니다"
+            className="flex shrink-0 items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-[12px] font-bold text-white shadow-sm transition hover:bg-brand-700">
+            <Ic p={P.mail} cls="w-3.5 h-3.5" />제조사 클레임 접수
+          </button>
+          <span className={'min-w-0 flex-1 text-[11.5px] ' + (메일말 && 메일말.나쁨 ? 'font-bold text-rose-600' : 'text-ink-500')}>
+            {메일말 ? 메일말.t : '값이 채워진 채로 접수 메일 화면을 엽니다 · 받는 업체와 보내기는 직접 고르세요'}
+          </span>
+          {메일말 && 메일말.글 && (
+            <textarea readOnly rows={9} value={메일말.글} onFocus={e => e.target.select()}
+              className="w-full rounded-lg border border-ink-200 bg-white p-2 font-mono text-[11.5px] leading-relaxed outline-none" />
+          )}
+        </div>
+      )}
 
       {완료창 && !edit && (
         <div className="border-b border-ink-100 bg-emerald-50/60 px-6 py-3">
