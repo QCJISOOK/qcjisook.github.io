@@ -6515,6 +6515,8 @@ async function asvPull(){
     const r = await fetch(u, { cache: "no-store" });
     const j = await r.json();
     if(!j.ok){ asvSay(asvSay2(j), 1); return; }
+    /* 시트에 섞여 든 제목 줄은 버린다 — 시각이 글자 "at" 이라 바뀐 것이 없어도 매번 내려와 10초마다 다시 그렸다 (2026-12-29) */
+    ["kv","items","files"].forEach(function(x){ j[x] = (j[x] || []).filter(function(r){ return /^\d{4}-/.test(String(r.at)); }); });
     let n = 0;
     /* 얹기 전 내 모습 — 되살릴 것을 여기서 찾는다 */
     const 붙기전 = asvFirst ? asvFlat(aNote) : null;
