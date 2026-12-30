@@ -5317,6 +5317,24 @@ function aFixSeed(key){
   return out;
 }
 
+/* 현황·요청 글 정돈 — 앞에 또 붙은 라벨을 떼고, 1) 2) 3) 을 줄마다 하나씩 */
+function aNA(t){
+  let v = String(t == null ? "" : t).replace(/\r/g, "").trim();
+  if(!v) return "";
+  return v.split("\n").map(function(줄){
+    let x = String(줄).trim();
+    /* 「현황」 「요청」 「- 현황:」 처럼 앞에 붙은 라벨을 뗀다 */
+    x = x.replace(/^[-\s]*(?:현\s*황|요\s*청)\s*[:：]?\s*(?=\d{1,2}\s*[).]|[-–—·•]|$)/, "")
+         .replace(/^[-–—·•]\s*/, "").trim();
+    if(!x) return "";
+    /* 「1) … 2) … 3) …」 — 번호가 둘 이상이면 줄을 나눈다 */
+    const 수 = (x.match(/(?:^|\s)\d{1,2}\s*\)/g) || []).length;
+    if(수 < 2) return x;
+    return x.split(/\s+(?=\d{1,2}\s*\))/).map(function(y){ return y.trim(); })
+            .filter(Boolean).join("\n");
+  }).filter(Boolean).join("\n");
+}
+
 /* 고친 지시서(구분/항목/세부내용)를 세 문서가 쓰는 꼴로 바꾼다.
    「현황 : …」 「요청 : …」 으로 적힌 줄은 제 칸으로 갈라 넣는다. */
 function aFixFromIdr(key, secs){
@@ -5333,9 +5351,9 @@ function aFixFromIdr(key, secs){
       조각.forEach(function(raw){
         const v = String(raw).trim();
         if(!v) return;
-        let m = v.match(/^[-\s]*현황\s*[:：]\s*(.*)$/);
+        let m = v.match(/^[-\s]*현\s*황\s*(?:[:：]|(?=\s*(?:\d{1,2}\s*[).]|[-–—·•])))\s*(.*)$/);
         if(m){ 어디 = now; if(m[1].trim()) now.push(m[1].trim()); return; }
-        m = v.match(/^[-\s]*요청\s*[:：]\s*(.*)$/);
+        m = v.match(/^[-\s]*요\s*청\s*(?:[:：]|(?=\s*(?:\d{1,2}\s*[).]|[-–—·•])))\s*(.*)$/);
         if(m){ 어디 = ask; if(m[1].trim()) ask.push(m[1].trim()); return; }
         (어디 || 그외).push(v);
       });
@@ -5345,8 +5363,8 @@ function aFixFromIdr(key, secs){
       out.push({ id: "", seed: 1, pid: it.pid || "", caps: it.caps || null,
                  cat: String(g.sec || "품질 업무 관련").trim() || "기타",
                  title: t,
-                 now: (now.length ? now : 그외).join("\n"),
-                 ask: ask.join("\n"),
+                 now: aNA((now.length ? now : 그외).join("\n")),
+                 ask: aNA(ask.join("\n")),
                  done: (옛것 && 옛것.done) || "" });
     });
   });
@@ -5391,7 +5409,7 @@ function aFixText(key){
             const head = " - " + t + ": ";
             return head + v.split("\n").join("\n" + " ".repeat(head.length));
           };
-          const a = pre("현황", it.now), b = pre("요청", it.ask);
+          const a = pre("현황", aNA(it.now)), b = pre("요청", aNA(it.ask));
           if(a) L.push(a);
           if(b) L.push(b);
           return L.join("\n");
@@ -6349,8 +6367,8 @@ function aDocText(key, sec){
     const body = g.items.map(function(it, i){
       if(sec === "cfR") return "   " + (i + 1) + ") " + it.text + (it.ok ? " " + it.ok : "");
       return (i + 1) + ") " + it.title
-        + "\n- 현황: " + String(it.now || "").split("\n").join("\n  ")
-        + "\n- 요청: " + String(it.ask || "").split("\n").join("\n  ");
+        + "\n- 현황: " + aNA(it.now).split("\n").join("\n  ")
+        + "\n- 요청: " + aNA(it.ask).split("\n").join("\n  ");
     }).join(sec === "cfR" ? "\n" : "\n\n");
     return head + "\n" + body;
   }).join("\n\n");
@@ -11617,8 +11635,8 @@ function aFixBodyHTML(key, 사진){
           const 꼬리 = aShotTag(key, 차례);
           return '<div class="fxi">'
             + '<div class="fxt">' + esc(" " + (i + 1) + ") " + String(it.title || "").trim() + 꼬리) + '</div>'
-            + (aBlank(it.now) ? "" : aKV("- 현황:", it.now))
-            + (aBlank(it.ask) ? "" : aKV("- 요청:", it.ask))
+            + (aBlank(it.now) ? "" : aKV("- 현황:", aNA(it.now)))
+            + (aBlank(it.ask) ? "" : aKV("- 요청:", aNA(it.ask)))
             + '</div>';
         }).join("")
       + '</div>';
