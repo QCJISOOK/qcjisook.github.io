@@ -3054,7 +3054,7 @@
   </nav>
   <div class="v2sfoot">
     <div class="v2sf-l"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6"/><path d="M5 3v3h3"/></svg>최종 업데이트</div>
-    <div class="v2sf-v" id="v2-updated">2026-12-31 07:12</div>
+    <div class="v2sf-v" id="v2-updated">2026-12-31 16:25</div>
     <div class="v2sf-s" id="v2-count"></div>
   </div>
 </aside>
@@ -5943,9 +5943,23 @@ async function aPicDel(key, id){
   aPicMem[key] = aPicOf(key).filter(function(r){ return r.id !== id; });
 }
 
+/* 보관함에서만 지운다 — 서버가 알려 준 것이라 서버에 되묻지 않는다 */
+async function aPicDrop(id){
+  try {
+    const db = await aPicOpen();
+    await new Promise(function(ok, no){
+      const tx = db.transaction("pic", "readwrite");
+      tx.objectStore("pic").delete(id);
+      tx.oncomplete = ok; tx.onerror = function(){ no(tx.error); };
+    });
+  } catch(e){}
+}
+
 /* 빼기 되돌리기 — 지우는 대신 「뺌」 표시만 남기고, 되살리기로 되돌린다 */
 async function aPicFlagSave(r){
-  if(!r || !r.blob) return;                      /* 서버에서 온 것은 이 브라우저에 몸이 없다 */
+  if(!r) return;
+  /* 몸(blob)이 없는 서버발 사진도 「뺌」 표시만은 적어 둔다 —
+     여기서 돌려보내면 다시 열었을 때 뺀 사진이 되살아나 문서에 빈 액자로 찍혔다 (2026-12-31). */
   const c = {};
   Object.keys(r).forEach(function(k){ if(k !== "url" && k !== "from") c[k] = r[k]; });
   try {
@@ -7764,7 +7778,7 @@ function asvTakeFiles(rows){
                       url: asvDriveUrl(r.drive, r.type), from: "서버", gone: 1 });
           n++;
         }
-      } else if(at >= 0){ list.splice(at, 1); n++; }
+      } else if(at >= 0){ list.splice(at, 1); try { aPicDrop(r.id); } catch(e){} n++; }
       asvSeen[r.id] = 1;
       return;
     }
@@ -8629,6 +8643,13 @@ window.__ad = {
   idrPut: function(k, v){ return idrPut(k, v); },
   phAdd: function(k, si, ii, files){ return idrPhAdd(k, si, ii, files); },
   phOf: function(k, pid){ return aPicLive(idrBag(k, pid)).length; },
+  /* 빈 사진 거르기 점검용 */
+  picHas: function(p){ return aPicHas(p); },
+  shots: function(ps){ return aShotsHTML(ps, { caps: {} }); },
+  shotDead: function(id){ _shotDead[id] = 1; },
+  shotClear: function(){ return aShotClear(); },
+  shotNo: function(k){ const R = aShotNo(k); return { n: R.n, per: R.per,
+    list: R.list.map(function(r){ return { n: aPNo(r.n), id: r.p.id, cap: aShotCap(k, r) }; }) }; },
   fixPics: function(k){ return aFixAll(k).map(function(it){
     return { t: it.title, pid: it.pid || "", f: aFixPics(k, it, "f").length }; }); },
   xlPrep: function(k){ return xlPicLoad(k).then(function(){ return Object.keys(_xlPic).length; }); },
@@ -10028,6 +10049,16 @@ function aFixCap(it, p){
    그래서 뽑기 전에 640×427(3:2) 판 가운데에 비율 그대로 올려 다시 그려 둔다.   */
 const SHOT_W = 800, SHOT_H = 600, SHOT_BG = "#F8FAFC";   /* 4:3 — 별첨 기준 규격 */
 const _shotFit = {};
+const _shotDead = {};      /* 알맹이가 없어 열리지 않는 사진 — 문서에서 뺀다 */
+
+/* 그림이 실제로 있는 사진만 문서에 싣는다.
+   뺀 사진이나 서버에만 있고 몸이 없는 사진이 빈 액자로 찍히면 안 된다 (2026-12-31). */
+function aPicHas(p){
+  if(!p || !p.id) return false;
+  if(_shotFit[p.id]) return true;
+  if(_shotDead[p.id]) return false;
+  return !!String(p.url || "").trim();
+}
 
 function aShotOne(p){
   return new Promise(function(done){
@@ -10049,8 +10080,9 @@ function aShotOne(p){
       } catch(e){}
       done();
     };
-    im.onerror = function(){ done(); };
-    try { im.src = p.url || ""; } catch(e){ done(); }
+    im.onerror = function(){ _shotDead[p.id] = 1; done(); };
+    if(!String(p.url || "").trim()){ _shotDead[p.id] = 1; return done(); }
+    try { im.src = p.url; } catch(e){ _shotDead[p.id] = 1; done(); }
   });
 }
 /* 뽑기 전에 한 번 — 이 감사에 붙은 사진을 모두 같은 규격으로 만들어 둔다 */
@@ -10069,7 +10101,8 @@ async function aShotPrep(key){
 
 /* 양식에 들어갈 사진 — 칸 크기는 문서 어디서나 똑같다. 늘 두 칸 틀을 쓴다. */
 function aShotsHTML(ps, it){
-  if(!ps || !ps.length) return "";
+  ps = (ps || []).filter(aPicHas);
+  if(!ps.length) return "";
   const 칸 = function(p){
     if(!p) return '<td class="shv"></td>';
     const cap = aFixCap(it, p);
@@ -11545,7 +11578,7 @@ function aShotNo(key){
   let n = 0, i = 0;
   aFixGroups(key).forEach(function(g, gi){
     g.items.forEach(function(it, ii){
-      const ps = aFixPics(key, it, "f");
+      const ps = aFixPics(key, it, "f").filter(aPicHas);
       if(ps.length){
         const from = n + 1;
         ps.forEach(function(p, pi){
